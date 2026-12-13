@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to RustBook are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.3] — 2026-12-13
+
+Professionalization pass.
+
+### Added
+- CLI: `rust-book --version`, `--help`, and an optional positional page argument (`rust-book chapter.html`)
+- App version shown in the sidebar brand block
+- Unit tests for library path resolution (`cargo test`)
+- GitHub issue/PR templates, Dependabot config, CONTRIBUTING/SECURITY docs
+
+### Fixed
+- Removed all compiler warnings (deprecated egui Id API, unused variables)
+
+## [1.0.2] — 2026-12-13
+
+### Fixed
+- **Book clicks appeared to do nothing after a curl install.** `index.json`
+  stored absolute paths of the temporary clone-build workspace, which is
+  deleted after install. The app now rebases stale absolute book roots onto
+  the installed library, and new builds write relative roots.
+  No data re-download is needed for existing installs.
+
+## [1.0.1] — 2026-12-13
+
+### Added
+- Glassmorphism UI refresh: translucent panels, soft shadows, ambient glow,
+  glass home cards, sidebar brand block, redesigned gradient icon
+- One-line curl installer (`install-curl.sh`); `install.sh` also works from
+  the release tarball
+- `fetch-data.sh` works without a checkout (clones a build workspace)
+- GitHub Pages site (`docs/`)
+
+### Fixed
+- Installer stages downloads under `~/.cache/rust-book` instead of `/tmp`
+  (tmpfs per-user quotas can reject writes there)
+
+## [1.0.0] — 2026-12-13
+
+First release.
+
+### Added
+- Complete offline Rust library (6 mdBooks + rustup docs, 23 books, 1,600+ chapters)
+- Moving word-focus reading (scroll/arrows/click play drive one lit word)
+- Offline Piper narration (Ryan ⭐ high / Lessac) synced word-by-word
+- Native egui app in the ytm-rs design language, `install.sh`, PKGBUILD, release tarball

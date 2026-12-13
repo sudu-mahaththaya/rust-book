@@ -92,6 +92,27 @@ struct State {
     voice_model: Option<String>,
 }
 
+
+/// Resolve a book root stored in index.json against the installed data root.
+/// - relative ("html/book") → `<data>/library/html/book`
+/// - absolute & exists → as-is (dev checkouts)
+/// - absolute & missing (stale temp-build path) → rebased onto `<data>/library/html/…`
+fn resolve_book_root(data_root: &std::path::Path, raw: &std::path::Path) -> PathBuf {
+    if !raw.is_absolute() {
+        return data_root.join("library").join(raw);
+    }
+    if raw.exists() {
+        return raw.to_path_buf();
+    }
+    let comps: Vec<std::ffi::OsString> = raw.components().map(|c| c.as_os_str().to_os_string()).collect();
+    if let Some(pos) = comps.iter().position(|c| c == "html") {
+        let mut rebased = data_root.join("library");
+        for c in &comps[pos..] { rebased.push(c); }
+        return rebased;
+    }
+    raw.to_path_buf()
+}
+
 fn project_root() -> PathBuf {
     // 1) explicit override
     if let Ok(h) = std::env::var("RUSTBOOK_HOME") {
@@ -280,7 +301,7 @@ fn parse_html(html_in: &str) -> Vec<Block> {
     let bytes = html.as_bytes();
     let mut i = 0usize;
 
-    let mut flush = |blocks: &mut Vec<Block>, segs: &mut Vec<Seg>, kind: BlockKind| {
+    let flush = |blocks: &mut Vec<Block>, segs: &mut Vec<Seg>, kind: BlockKind| {
         let joined: String = segs.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
         if joined.trim().is_empty() {
             segs.clear();
@@ -605,16 +626,7 @@ impl App {
         // from the machine/workspace that built the library (fetch-data clone mode
         // builds in a temp workspace that is deleted afterwards). Normalize both.
         for book in &mut index.books {
-            if !book.root.is_absolute() {
-                book.root = root.join("library").join(&book.root);
-            } else if !book.root.exists() {
-                let comps: Vec<std::ffi::OsString> = book.root.components().map(|c| c.as_os_str().to_os_string()).collect();
-                if let Some(pos) = comps.iter().position(|c| c == "html") {
-                    let mut rebased = root.join("library");
-                    for c in &comps[pos..] { rebased.push(c); }
-                    book.root = rebased;
-                }
-            }
+            book.root = resolve_book_root(&root, &book.root);
         }
         if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
             if let Some(b) = index.books.first() {
@@ -872,7 +884,7 @@ impl App {
         // collect finished generations (lock released before touching self)
         let mut msgs: Vec<(u64, PathBuf, f32)> = Vec::new();
         if let Some(rx) = self.tts_rx.clone() {
-            if let Ok(mut rx) = rx.lock() {
+            if let Ok(rx) = rx.lock() {
                 while let Ok(m) = rx.try_recv() { msgs.push(m); }
             }
         }
@@ -1064,7 +1076,6 @@ impl App {
         let dim_on = self.dim;
         let wrap_w = ui.available_width().min(780.0);
         let mut word_rects: Vec<Rect> = Vec::with_capacity(page.words.len());
-        let mut link_clicked: Option<String> = None;
         let pointer: Option<egui::Pos2> = ui.input(|i| i.pointer.hover_pos());
         let mut click_pos: Option<egui::Pos2> = None;
         let mut line_y = 0.0f32;
@@ -1513,7 +1524,7 @@ impl App {
                         let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
                         ui.painter().galley(r.min + Vec2::new(9.0, 5.0), g, Color32::WHITE);
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("RustBook").size(16.0).strong());
+                            ui.label(RichText::new(format!("RustBook {}", env!("CARGO_PKG_VERSION"))).size(16.0).strong());
                             ui.label(RichText::new("read at the speed of focus").size(11.0).color(TEXT_FAINT));
                         });
                     });
@@ -1721,7 +1732,7 @@ impl App {
                 )
             });
         if kmax {
-            ctx.memory_mut(|m| m.request_focus(egui::Id::new("top-search")));
+            ctx.memory_mut(|m| m.request_focus(egui::Id::NULL.with("top-search")));
             return;
         }
         if dkey {
@@ -1824,7 +1835,7 @@ impl eframe::App for App {
                     ui.add_space(10.0);
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut self.query)
-                            .id(egui::Id::new("top-search"))
+                            .id(egui::Id::NULL.with("top-search"))
                             .hint_text("Search chapters & full text…  Ctrl+K")
                             .desired_width(380.0),
                     );
@@ -1919,7 +1930,35 @@ fn write_bmp(path: &str, img: &egui::ColorImage) {
     let _ = std::fs::write(path, v);
 }
 
+fn print_help() {
+    println!("RustBook {} — complete offline Rust library, in Rust", env!("CARGO_PKG_VERSION"));
+    println!();
+    println!("USAGE:");
+    println!("  rust-book [OPTIONS] [PAGE.html]");
+    println!();
+    println!("OPTIONS:");
+    println!("  -h, --help       Show this help");
+    println!("  -V, --version    Show version");
+    println!();
+    println!("ARGS:");
+    println!("  PAGE.html        Open this HTML page at startup (e.g. a chapter file)");
+    println!();
+    println!("ENV:");
+    println!("  RUSTBOOK_HOME    Override the data directory (default: install share dir / checkout)");
+    println!("  RUSTBOOK_OPEN    Open this page at startup (same as positional arg)");
+}
+
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut positional: Option<PathBuf> = None;
+    for a in &args {
+        match a.as_str() {
+            "-h" | "--help" => { print_help(); return Ok(()); }
+            "-V" | "--version" => { println!("rust-book {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
+            s if s.starts_with('-') => eprintln!("rust-book: unknown option {s} (try --help)"),
+            s => positional = Some(PathBuf::from(s)),
+        }
+    }
     let mut opts = eframe::NativeOptions::default();
     opts.viewport = egui::ViewportBuilder::default()
         .with_inner_size([1360.0, 880.0])
@@ -1932,7 +1971,9 @@ fn main() -> eframe::Result {
         opts,
         Box::new(move |cc| {
             let mut app = App::new(cc);
-            if let Ok(p) = std::env::var("RUSTBOOK_OPEN") {
+            if let Some(p) = &positional {
+                app.open_path(p.clone(), "");
+            } else if let Ok(p) = std::env::var("RUSTBOOK_OPEN") {
                 app.open_path(PathBuf::from(p), "");
             } else if let Some(p) = last {
                 if p.exists() {
@@ -1946,4 +1987,30 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_root_joins_library() {
+        let got = resolve_book_root(std::path::Path::new("/data"), std::path::Path::new("html/book"));
+        assert_eq!(got, PathBuf::from("/data/library/html/book"));
+    }
+
+    #[test]
+    fn stale_absolute_root_rebases() {
+        // temp build workspace from fetch-data clone mode (does not exist)
+        let raw = "/home/x/.cache/rust-book/tmp.ABC/repo/library/html/nomicon";
+        let got = resolve_book_root(std::path::Path::new("/home/x/.local/share/rust-book"), std::path::Path::new(raw));
+        assert_eq!(got, PathBuf::from("/home/x/.local/share/rust-book/library/html/nomicon"));
+    }
+
+    #[test]
+    fn absolute_missing_without_html_kept() {
+        let raw = "/nonexistent/somewhere/book";
+        let got = resolve_book_root(std::path::Path::new("/data"), std::path::Path::new(raw));
+        assert_eq!(got, PathBuf::from(raw));
+    }
 }

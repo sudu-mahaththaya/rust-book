@@ -2049,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "rust-book"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "eframe",
  "egui",

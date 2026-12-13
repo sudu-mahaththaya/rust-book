@@ -2,6 +2,15 @@
 
 # 🦀 RustBook — complete offline Rust library, in Rust
 
+<p>
+  <a href="https://github.com/sudu-mahaththaya/rust-book/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sudu-mahaththaya/rust-book?color=%23ff3048"></a>
+  <a href="https://github.com/sudu-mahaththaya/rust-book/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/sudu-mahaththaya/rust-book/total?color=%23ff7a3d"></a>
+  <a href="LICENSE-MIT"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue"></a>
+  <img alt="Rust" src="https://img.shields.io/badge/rust-egui%200.37-orange">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-lightgrey">
+</p>
+
+
 A **native Linux app written entirely in Rust** (egui/eframe, same framework and
 design language as [ytm-rs](https://github.com/grapedjuice/ytm-rs): near-black
 plum surfaces `rgb(12,10,14)`, red accent `rgb(255,48,72)`, glassy rounded
@@ -16,6 +25,9 @@ The complete Rust documentation lives on this machine — **no network needed**:
 - **Full rustup docs, linked live** from your toolchain (always matches your
   `rustc`): std, core, alloc, proc_macro, Cargo Book, rustc Book, Error Code
   Index, Unstable Book, Style Guide, Clippy, rustdoc Book
+
+
+**Contents:** [Install](#install-easy-native) · [How reading works](#focus-reading--one-simple-method) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Updating the library](#update-the-library) · [Project layout](#layout) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ![Reading with focus word + voice](assets/screenshots/reading.png)
 ![Library home](assets/screenshots/library.png)
@@ -84,6 +96,22 @@ Bottom bar: ⏮ ◀ **▶** ▶ ⏭ transport, clickable progress hairline, WPM 
 Home screen is a ytm-style card grid of all 23 books; the sidebar is the full
 chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 
+## Features
+
+- 📚 **Complete & offline** — 23 books / 1,600+ chapters (TRPL, Rust by Example, Reference, Nomicon, Edition Guide, Embedded + rustup std/core/cargo docs linked live from your toolchain). No network after install.
+- 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
+- 🎧 **Human offline narration** — Piper neural voices (Ryan ⭐ / Lessac) read sentence-by-sentence, synced word-by-word to the lit word. Tiny, fast (several × real-time), fully on-device.
+- 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.
+- 🪟 **Glass UI** — translucent panels, ambient glow, ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
+
+Command line:
+
+```sh
+rust-book --version        # print version
+rust-book --help           # usage
+rust-book chapter.html     # open a specific page at startup
+```
+
 ## Update the library
 
 ```sh
@@ -94,6 +122,26 @@ rustup update                           # rustup docs follow automatically (live
 
 Requires: `rustc` + `rust-docs` component, `mdbook` (`cargo install mdbook`)
 for rebuilding books, and on Linux: Wayland/X11 + OpenGL (eframe glow backend).
+
+## Troubleshooting
+
+**Installer fails with `curl: (23) Failure writing output`** — your `/tmp` is
+likely full or quota-limited (tmpfs `usrquota`). Current installers stage
+under `~/.cache/rust-book`; if you still hit it, free `/tmp` space or set
+`TMPDIR=$HOME/.cache` and retry.
+
+**Clicking a book/chapter does nothing** — fixed in v1.0.2 (stale absolute
+book paths from the temp build workspace are now rebased automatically).
+Update with the curl one-liner or `git pull && ./install.sh --no-build`.
+
+**No voice / silent narration** — Piper voices live in
+`~/.local/share/rust-book/tts/voice/`; re-run `bash scripts/fetch-data.sh
+~/.local/share/rust-book`. Check playback with `paplay` available.
+
+**std docs missing** — install the component: `rustup component add rust-docs`.
+
+**Wrong data directory picked up** — set `RUSTBOOK_HOME=/path/to/data` (the dir
+containing `library/` and `tts/`).
 
 ## Layout
 
