@@ -1,0 +1,1881 @@
+//! RustBook — complete offline Rust library in one native Rust binary.
+//! UI language borrowed from ytm-rs: near-black plum surfaces, glassy rounded
+//! widgets, slim sidebar, pill buttons and a player-style bottom bar — here the
+//! "player" is your reading: play advances the focus word like lyrics karaoke.
+//!
+//! Focus method (minimal on purpose): exactly one word is lit at a time.
+//!  • ←/→ move it, ↑/↓ jump paragraphs, Space plays it forward at your WPM.
+//!  • Scroll (wheel/trackpad/bar): the lit word follows the focus line at 38%
+//!    of the screen — scrolling moves the word, never the other way round.
+//!  • Play/arrows pin the word to that line so your eyes never move.
+
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use egui::epaint::text::LayoutJob;
+use egui::{
+    Align, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Rect, RichText,
+    ScrollArea, Sense, Stroke, TextFormat, Vec2,
+};
+use serde::{Deserialize, Serialize};
+
+// ---- ytm-rs design tokens (src/theme.rs) ----
+const BG: Color32 = Color32::from_rgb(12, 10, 14);
+const SURFACE: Color32 = Color32::from_rgb(28, 24, 32);
+const MENU: Color32 = Color32::from_rgb(38, 34, 42);
+const TEXT: Color32 = Color32::from_rgb(242, 240, 245);
+const TEXT_DIM: Color32 = Color32::from_rgb(178, 172, 186);
+const TEXT_FAINT: Color32 = Color32::from_rgb(130, 124, 140);
+const RED: Color32 = Color32::from_rgb(255, 48, 72); // ytm-rs accent
+const RED_SOFT: Color32 = Color32::from_rgb(255, 110, 128);
+const BG_L: Color32 = Color32::from_rgb(246, 244, 248);
+const TEXT_L: Color32 = Color32::from_rgb(22, 20, 26);
+const DIM_L: Color32 = Color32::from_rgb(86, 82, 94);
+const FAINT_L: Color32 = Color32::from_rgb(124, 118, 132);
+const SURFACE_L: Color32 = Color32::from_rgb(237, 234, 240);
+
+fn glass(a: f32) -> Color32 {
+    Color32::from_white_alpha((a * 255.0) as u8)
+}
+
+// ---------------------------------------------------------------- library index
+#[derive(Deserialize)]
+struct Index {
+    books: Vec<Book>,
+}
+#[derive(Deserialize, Clone)]
+struct Book {
+    id: String,
+    title: String,
+    #[serde(default)]
+    blurb: String,
+    #[serde(default)]
+    kind: String,
+    root: PathBuf,
+    #[serde(default)]
+    entry: String,
+    #[serde(default)]
+    chapters: Vec<Chapter>,
+}
+#[derive(Deserialize, Clone)]
+struct Chapter {
+    title: String,
+    path: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Bookmark {
+    title: String,
+    path: PathBuf,
+}
+#[derive(Serialize, Deserialize, Default)]
+struct State {
+    #[serde(default)]
+    last_path: Option<PathBuf>,
+    #[serde(default)]
+    bookmarks: Vec<Bookmark>,
+    #[serde(default)]
+    dark: Option<bool>,
+    #[serde(default)]
+    wpm: Option<f32>,
+    #[serde(default)]
+    font: Option<f32>,
+    #[serde(default)]
+    sidebar_favs: Vec<PathBuf>,
+    #[serde(default)]
+    voice: Option<bool>,
+    #[serde(default)]
+    voice_model: Option<String>,
+}
+
+fn project_root() -> PathBuf {
+    // 1) explicit override
+    if let Ok(h) = std::env::var("RUSTBOOK_HOME") {
+        let h = PathBuf::from(h);
+        if h.join("library/index.json").exists() { return h; }
+    }
+    // 2) installed layout: $PREFIX/bin/rust-book -> $PREFIX/share/rust-book
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(bin_dir) = exe.parent() {
+            let share = bin_dir.join("../share/rust-book");
+            if share.join("library/index.json").exists() {
+                if let Ok(c) = share.canonicalize() { return c; }
+                return share;
+            }
+        }
+    }
+    // 3) cwd ancestors (running from a checkout)
+    if let Ok(cwd) = std::env::current_dir() {
+        let mut d: Option<&Path> = Some(&cwd);
+        while let Some(p) = d {
+            if p.join("library/index.json").exists() { return p.to_path_buf(); }
+            d = p.parent();
+        }
+    }
+    // 4) exe ancestors (dev builds: target/release/rust-book -> repo root)
+    if let Ok(exe) = std::env::current_exe() {
+        let mut d = exe.parent().map(|p| p.to_path_buf());
+        while let Some(p) = d {
+            if p.join("library/index.json").exists() { return p; }
+            d = p.parent().map(|x| x.to_path_buf());
+        }
+    }
+    // 5) compile-time manifest dir (dev fallback)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+fn state_path() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
+    base.join("rust-book/state.json")
+}
+fn load_state() -> State {
+    std::fs::read_to_string(state_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+fn save_state(s: &State) {
+    let p = state_path();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(p, serde_json::to_string_pretty(s).unwrap_or_default());
+}
+
+// ---------------------------------------------------------------- HTML -> blocks
+#[derive(Clone, Copy, PartialEq)]
+enum SegStyle {
+    Plain,
+    Bold,
+    Italic,
+    Code,
+}
+#[derive(Clone)]
+struct Seg {
+    text: String,
+    style: SegStyle,
+    link: Option<String>,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum BlockKind {
+    Heading(u8),
+    Para,
+    List,
+    Code,
+    Quote,
+}
+#[derive(Clone)]
+struct Block {
+    kind: BlockKind,
+    segs: Vec<Seg>,
+}
+
+fn decode_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let Some(end) = rest.find(';') else {
+            out.push_str(rest);
+            break;
+        };
+        let ent = &rest[1..end];
+        let rep: Option<String> = match ent {
+            "amp" => Some("&".into()),
+            "lt" => Some("<".into()),
+            "gt" => Some(">".into()),
+            "quot" => Some("\"".into()),
+            "apos" | "#39" => Some("'".into()),
+            "nbsp" => Some(" ".into()),
+            "rsquo" | "lsquo" => Some("’".into()),
+            "ldquo" => Some("“".into()),
+            "rdquo" => Some("”".into()),
+            "hellip" => Some("…".into()),
+            "mdash" => Some("—".into()),
+            "ndash" => Some("–".into()),
+            "rarr" => Some("→".into()),
+            "larr" => Some("←".into()),
+            "times" => Some("×".into()),
+            "le" => Some("≤".into()),
+            "ge" => Some("≥".into()),
+            "ne" => Some("≠".into()),
+            "plusmn" => Some("±".into()),
+            "infin" => Some("∞".into()),
+            "bull" => Some("•".into()),
+            "copy" => Some("©".into()),
+            _ => {
+                if let Some(n) = ent.strip_prefix("#x").and_then(|h| u32::from_str_radix(h, 16).ok()) {
+                    char::from_u32(n).map(|c| c.to_string())
+                } else if let Some(n) = ent.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()) {
+                    char::from_u32(n).map(|c| c.to_string())
+                } else {
+                    None
+                }
+            }
+        };
+        match rep {
+            Some(r) => out.push_str(&r),
+            None => out.push_str(&rest[..=end]),
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn class_of(tag: &str) -> &str {
+    if let Some(i) = tag.find("class=\"") {
+        let v = &tag[i + 7..];
+        let end = v.find('"').unwrap_or(v.len());
+        // leak-free enough: return slice of the tag itself
+        return &v[..end];
+    }
+    ""
+}
+fn href_of(tag: &str) -> Option<String> {
+    let i = tag.find("href=\"")?;
+    let v = &tag[i + 6..];
+    Some(v[..v.find('"').unwrap_or(v.len())].to_string())
+}
+const SKIP_TAGS: &[&str] = &["script", "style", "noscript", "nav", "header", "footer", "aside", "form", "button", "svg", "select", "textarea"];
+const SKIP_CLASS_WORDS: &[&str] = &["sidebar", "sidebar-scrollbox", "nav-chapters", "nav-wide-wrapper", "menu", "header", "footer", "toc", "playground", "toolbar", "pagination", "searchbar", "search-wrapper"];
+
+fn strip_sections(html: &str, tag: &str) -> String {
+    let mut s = html.to_string();
+    loop {
+        let Some(start) = s.find(&format!("<{tag}")) else { break };
+        let Some(end_rel) = s[start..].find(&format!("</{tag}>")) else { break };
+        let end = start + end_rel + tag.len() + 3;
+        s.replace_range(start..end, " ");
+    }
+    s
+}
+
+fn parse_html(html_in: &str) -> Vec<Block> {
+    // script/style/head contain '<' in code that would desync the tokenizer: cut them whole.
+    let owned = strip_sections(html_in, "script");
+    let owned = strip_sections(&owned, "style");
+    let owned = strip_sections(&owned, "head");
+    let owned = strip_sections(&owned, "svg");
+    let html: &str = Box::leak(owned.into_boxed_str());
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut segs: Vec<Seg> = Vec::new();
+    let mut kind = BlockKind::Para;
+    let mut skip_stack: Vec<String> = Vec::new();
+    let is_void = |n: &str| matches!(n, "link" | "meta" | "img" | "br" | "hr" | "input" | "source" | "col" | "wbr");
+    let mut bold: usize = 0;
+    let mut italic: usize = 0;
+    let mut code: usize = 0;
+    let mut pre = false;
+    let mut links: Vec<Option<String>> = Vec::new();
+    let bytes = html.as_bytes();
+    let mut i = 0usize;
+
+    let mut flush = |blocks: &mut Vec<Block>, segs: &mut Vec<Seg>, kind: BlockKind| {
+        let joined: String = segs.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+        if joined.trim().is_empty() {
+            segs.clear();
+            return;
+        }
+        // merge adjacent same-style segs
+        let mut merged: Vec<Seg> = Vec::new();
+        for s in segs.drain(..) {
+            if let Some(last) = merged.last_mut() {
+                let last: &mut Seg = last;
+                if last.style == s.style && last.link == s.link {
+                    last.text.push(' ');
+                    last.text.push_str(&s.text);
+                    continue;
+                }
+            }
+            merged.push(s);
+        }
+        blocks.push(Block { kind, segs: merged });
+    };
+
+    while i < bytes.len() {
+        if html[i..].starts_with("<!--") {
+            match html[i + 4..].find("-->") {
+                Some(e) => { i += 4 + e + 3; continue; }
+                None => break,
+            }
+        }
+        if bytes[i] == b'<' {
+            let Some(rel) = html[i..].find('>') else { break };
+            let tag_full = &html[i + 1..i + rel];
+            let closing = tag_full.starts_with('/');
+            let self_close = tag_full.ends_with('/');
+            let name_end = tag_full
+                .trim_start_matches('/')
+                .find(|c: char| c.is_whitespace() || c == '/')
+                .unwrap_or(tag_full.trim_start_matches('/').len());
+            let name = tag_full.trim_start_matches('/')[..name_end].to_ascii_lowercase();
+            let cls = class_of(tag_full).to_ascii_lowercase();
+            let class_skip = !matches!(name.as_str(), "html" | "body" | "main" | "article" | "section" | "div" if cls == "content")
+                && !matches!(name.as_str(), "html" | "body" | "main" | "article")
+                && cls.split_whitespace().any(|c| SKIP_CLASS_WORDS.contains(&c));
+            let id_skip = tag_full.split("id=\"").nth(1).and_then(|v| v.split('"').next())
+                .is_some_and(|id| id.starts_with("mdbook-") && !matches!(id, "mdbook-content" | "mdbook-body-container" | "mdbook-page-wrapper" | "mdbook-main"))
+                || tag_full.contains("keyboard-shortcuts-popup");
+            let is_skip = SKIP_TAGS.contains(&name.as_str()) || class_skip || id_skip;
+            i += rel + 1;
+            if closing {
+                if !skip_stack.is_empty() {
+                    if let Some(pos) = skip_stack.iter().rposition(|x| x == &name) {
+                        skip_stack.truncate(pos);
+                    }
+                    continue;
+                }
+                match name.as_str() {
+                    "p" | "div" | "section" | "article" | "main" | "li" | "tr" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                        flush(&mut blocks, &mut segs, kind);
+                        kind = BlockKind::Para;
+                    }
+                    "pre" => {
+                        flush(&mut blocks, &mut segs, BlockKind::Code);
+                        pre = false;
+                        kind = BlockKind::Para;
+                    }
+                    "strong" | "b" => bold = bold.saturating_sub(1),
+                    "em" | "i" => italic = italic.saturating_sub(1),
+                    "code" if !pre => code = code.saturating_sub(1),
+                    "a" => {
+                        links.pop();
+                    }
+                    "ul" | "ol" | "table" => flush(&mut blocks, &mut segs, kind),
+                    _ => {}
+                }
+                continue;
+            }
+            if is_skip {
+                if !self_close && !is_void(&name) {
+                    skip_stack.push(name.clone());
+                }
+                continue;
+            }
+            if !skip_stack.is_empty() {
+                continue;
+            }
+            match name.as_str() {
+                "br" => segs.push(Seg { text: " ".into(), style: SegStyle::Plain, link: None }),
+                "hr" => flush(&mut blocks, &mut segs, kind),
+                "img" => {
+                    let alt = tag_full
+                        .split("alt=\"")
+                        .nth(1)
+                        .and_then(|a| a.split('"').next())
+                        .unwrap_or("image");
+                    segs.push(Seg { text: format!("[{alt}]"), style: SegStyle::Italic, link: None });
+                }
+                "p" | "div" | "section" | "article" | "main" | "li" | "tr" => {
+                    flush(&mut blocks, &mut segs, kind);
+                    kind = if name == "li" { BlockKind::List } else { BlockKind::Para };
+                    if name == "tr" {
+                        segs.push(Seg { text: String::new(), style: SegStyle::Plain, link: None });
+                    }
+                }
+                "td" | "th" => segs.push(Seg { text: "|".into(), style: SegStyle::Plain, link: None }),
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    flush(&mut blocks, &mut segs, kind);
+                    kind = BlockKind::Heading(name.as_bytes()[1] - b'0');
+                }
+                "blockquote" => {
+                    flush(&mut blocks, &mut segs, kind);
+                    kind = BlockKind::Quote;
+                }
+                "pre" => {
+                    flush(&mut blocks, &mut segs, kind);
+                    kind = BlockKind::Code;
+                    pre = true;
+                }
+                "strong" | "b" => bold += 1,
+                "em" | "i" => italic += 1,
+                "code" if !pre => code += 1,
+                "a" => links.push(href_of(tag_full)),
+                _ => {}
+            }
+        } else {
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'<' {
+                i += 1;
+            }
+            if !skip_stack.is_empty() {
+                continue;
+            }
+            let raw = &html[start..i];
+            let text = if pre {
+                decode_entities(raw)
+            } else {
+                decode_entities(raw).split_whitespace().collect::<Vec<_>>().join(" ")
+            };
+            if text.trim().is_empty() && !pre {
+                continue;
+            }
+            let style = if pre || code > 0 {
+                SegStyle::Code
+            } else if bold > 0 {
+                SegStyle::Bold
+            } else if italic > 0 {
+                SegStyle::Italic
+            } else {
+                SegStyle::Plain
+            };
+            let link = links.last().cloned().flatten();
+            segs.push(Seg { text: text.trim().to_string(), style, link });
+        }
+    }
+    flush(&mut blocks, &mut segs, kind);
+    if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+        eprintln!("PARSE blocks={} skip_stack={skip_stack:?} html_len={}", blocks.len(), html.len());
+    }
+    blocks.retain(|b| b.segs.iter().any(|s| !s.text.trim().is_empty()));
+    blocks
+}
+
+// ---------------------------------------------------------------- words
+#[derive(Clone)]
+struct Word {
+    text: String,
+    block: usize,
+    link: Option<String>,
+    end_pause: f32, // multiplier after this word when playing
+}
+fn build_words(blocks: &[Block]) -> Vec<Word> {
+    let mut words = Vec::new();
+    for (bi, b) in blocks.iter().enumerate() {
+        for seg in &b.segs {
+            for w in seg.text.split_whitespace() {
+                let pause = if w.ends_with(|c| ".!?…".contains(c)) {
+                    1.8
+                } else if w.ends_with(',') || w.ends_with(';') || w.ends_with(':') {
+                    1.35
+                } else {
+                    1.0
+                };
+                words.push(Word { text: w.to_string(), block: bi, link: seg.link.clone(), end_pause: pause });
+            }
+        }
+    }
+    words
+}
+
+// ---------------------------------------------------------------- app
+enum Screen {
+    Home,
+    Reader,
+}
+struct Page {
+    path: PathBuf,
+    title: String,
+    blocks: Vec<Block>,
+    words: Vec<Word>,
+}
+// ---------------------------------------------------------------- offline voice (Piper, bundled in tts/)
+struct ReadySent { start: usize, end: usize, wav: PathBuf, dur: f32 }
+struct SentPlay {
+    start: usize, end: usize, weights: Vec<f32>, total: f32,
+    started: Instant, dur: f32, child: Child, wav: PathBuf,
+}
+fn find_in_path(prog: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(prog).is_file()))
+}
+fn wav_duration(path: &Path) -> f32 {
+    let Ok(b) = std::fs::read(path) else { return 0.0 };
+    if b.len() < 44 || &b[0..4] != b"RIFF" { return 0.0; }
+    let mut rate = 22050u32; let mut data_len = 0u32; let mut fmt: Option<(u16, u16)> = None;
+    let mut i = 12usize;
+    while i + 8 <= b.len() {
+        let id = &b[i..i + 4];
+        let size = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
+        if id == b"fmt " && i + 24 <= b.len() {
+            let ch = u16::from_le_bytes([b[i + 10], b[i + 11]]);
+            let bits = u16::from_le_bytes([b[i + 22], b[i + 23]]);
+            fmt = Some((ch, bits));
+            rate = u32::from_le_bytes([b[i + 12], b[i + 13], b[i + 14], b[i + 15]]);
+        } else if id == b"data" {
+            data_len = size as u32;
+        }
+        i += 8 + size + (size % 2);
+    }
+    let (ch, bits) = fmt.unwrap_or((1, 16));
+    let frames = data_len / ((ch.max(1) as u32) * (bits.max(8) as u32) / 8).max(1);
+    frames as f32 / rate.max(1) as f32
+}
+fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, PathBuf)>, Arc<Mutex<mpsc::Receiver<(u64, PathBuf, f32)>>>)> {
+    let piper = root.join("tts/piper/piper");
+    let fallback = root.join("tts/voice/en_US-lessac-medium.onnx");
+    if !piper.is_file() { return None; }
+    let (tx_in, rx_in) = mpsc::channel::<(u64, String, f32, PathBuf)>();
+    let (tx_out, rx_out) = mpsc::channel::<(u64, PathBuf, f32)>();
+    std::thread::spawn(move || {
+        let synth = |model: &Path, text: &str, scale: f32, wav: &Path| -> bool {
+            let scale_s = format!("{scale:.2}");
+            let spawned = Command::new(&piper)
+                .args(["--model"]).arg(model)
+                .args(["--length-scale"]).arg(&scale_s)
+                .args(["--sentence-silence"]).arg("0.25")
+                .args(["--output-file"]).arg(wav)
+                .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+                .spawn();
+            match spawned {
+                Ok(mut child) => {
+                    if let Some(mut si) = child.stdin.take() { let _ = si.write_all(text.as_bytes()); }
+                    child.wait().map(|s| s.success()).unwrap_or(false) && wav.is_file()
+                }
+                Err(_) => false,
+            }
+        };
+        while let Ok((id, text, scale, model)) = rx_in.recv() {
+            let wav = std::env::temp_dir().join(format!("rustbook-tts-{id}.wav"));
+            let mut ok = synth(&model, &text, scale, &wav);
+            if !ok && model != fallback && fallback.is_file() {
+                // some voices crash the bundled piper on certain phonemes: never stall, fall back
+                ok = synth(&fallback, &text, scale, &wav);
+            }
+            if ok {
+                let dur = wav_duration(&wav);
+                if tx_out.send((id, wav, dur)).is_err() { break; }
+            }
+            // on total failure: send nothing; app-side watchdog advances silently (see update_speech)
+            else if tx_out.send((id, PathBuf::new(), 0.0)).is_err() { break; }
+        }
+    });
+    Some((tx_in, Arc::new(Mutex::new(rx_out))))
+}
+
+struct App {
+    root: PathBuf,
+    index: Index,
+    texts: Option<HashMap<String, HashMap<String, String>>>,
+    screen: Screen,
+    page: Option<Page>,
+    focus: usize,
+    focus_block: usize,
+    playing: bool,
+    last_step: Instant,
+    pin_pending: bool,
+    wpm: f32,
+    font: f32,
+    dark: bool,
+    dim: bool,
+    show_sidebar: bool,
+    query: String,
+    bookmarks: Vec<Bookmark>,
+    state: State,
+    // per-frame geometry (screen coords), rebuilt while rendering the reader
+    word_rects: Vec<Rect>,
+    line_y: f32,
+    prev_offset: f32,
+    saved_pos: HashMap<PathBuf, usize>,
+    frames: u64,
+    shot_done: bool,
+    // offline voice narration
+    voice_on: bool,
+    tts_available: bool,
+    tts_tx: Option<mpsc::Sender<(u64, String, f32, PathBuf)>>,
+    voices: Vec<(String, String, PathBuf)>, // (file stem, label, path)
+    voice_idx: usize,
+    tts_rx: Option<Arc<Mutex<mpsc::Receiver<(u64, PathBuf, f32)>>>>,
+    tts_seq: u64,
+    req_cur: Option<(u64, usize, usize)>,
+    req_next: Option<(u64, usize, usize)>,
+    ready_cur: Option<ReadySent>,
+    ready_next: Option<ReadySent>,
+    cur_sent: Option<SentPlay>,
+    speech_driving: bool,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let root = project_root();
+        let index: Index = std::fs::read_to_string(root.join("library/index.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Index { books: vec![] });
+        let mut state = load_state();
+        let dark = state.dark.unwrap_or(true);
+        let app = App {
+            root,
+            index,
+            texts: None,
+            screen: Screen::Home,
+            page: None,
+            focus: 0,
+            focus_block: 0,
+            playing: false,
+            last_step: Instant::now(),
+            pin_pending: false,
+            wpm: state.wpm.unwrap_or(190.0),
+            font: state.font.unwrap_or(19.0),
+            dark,
+            dim: true,
+            show_sidebar: true,
+            query: String::new(),
+            bookmarks: std::mem::take(&mut state.bookmarks),
+            state,
+            word_rects: Vec::new(),
+            line_y: 0.0,
+            prev_offset: -1.0,
+            saved_pos: HashMap::new(),
+            frames: 0,
+            shot_done: false,
+            voice_on: false,
+            tts_available: false,
+            tts_tx: None,
+            voices: Vec::new(),
+            voice_idx: 0,
+            tts_rx: None,
+            tts_seq: 0,
+            req_cur: None,
+            req_next: None,
+            ready_cur: None,
+            ready_next: None,
+            cur_sent: None,
+            speech_driving: false,
+        };
+        apply_visuals(&cc.egui_ctx, dark);
+        let mut app = app;
+        // discover installed Piper voices (any .onnx in tts/voice); Ryan-high preferred
+        {
+            let vdir = app.root.join("tts/voice");
+            let mut found: Vec<(String, String, PathBuf)> = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(&vdir) {
+                for e in rd.flatten() {
+                    let path = e.path();
+                    if path.extension().is_some_and(|x| x == "onnx") {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string()) {
+                            let label = voice_label(&stem);
+                            found.push((stem, label, path));
+                        }
+                    }
+                }
+            }
+            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("lessac") { 1 } else { 2 };
+            found.sort_by_key(|(s, _, _)| rank(s));
+            app.voices = found;
+            let want = app.state.voice_model.clone();
+            app.voice_idx = app.voices.iter().position(|(s, _, _)| Some(s) == want.as_ref())
+                .or_else(|| app.voices.iter().position(|(s, _, _)| s.contains("ryan")))
+                .unwrap_or(0);
+        }
+        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+            eprintln!("[tts] root={:?} piper={} voice={} state_voice={:?}", app.root, app.root.join("tts/piper/piper").is_file(), app.root.join("tts/voice/en_US-lessac-medium.onnx").is_file(), app.state.voice);
+        }
+        if let Some((tx, rx)) = spawn_tts_worker(app.root.clone()) {
+            app.tts_available = true;
+            app.tts_tx = Some(tx);
+            app.tts_rx = Some(rx);
+            app.voice_on = app.state.voice.unwrap_or(false);
+        }
+        app
+    }
+
+    fn persist(&mut self) {
+        self.state.wpm = Some(self.wpm);
+        self.state.font = Some(self.font);
+        self.state.dark = Some(self.dark);
+        self.state.voice = Some(self.voice_on);
+        self.state.voice_model = self.voices.get(self.voice_idx).map(|v| v.0.clone());
+        self.state.bookmarks = self.bookmarks.clone();
+        self.state.last_path = self.page.as_ref().map(|p| p.path.clone());
+        save_state(&self.state);
+    }
+
+    fn open_path(&mut self, path: PathBuf, title_hint: &str) {
+        let Ok(html) = std::fs::read_to_string(&path) else { return };
+        let title = html
+            .split("<title>")
+            .nth(1)
+            .and_then(|t| t.split('<').next())
+            .map(|t| decode_entities(t.trim()))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| title_hint.to_string());
+        let blocks = parse_html(&html);
+        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+            eprintln!("OPEN {path:?} blocks={} first={:?}", blocks.len(), blocks.first().map(|b| b.segs.iter().map(|s| s.text.clone()).collect::<Vec<_>>().join(" ")));
+        }
+        let words = build_words(&blocks);
+        self.focus = self.saved_pos.get(&path).copied().unwrap_or(0).min(words.len().saturating_sub(1));
+        self.focus_block = words.get(self.focus).map(|w| w.block).unwrap_or(0);
+        self.page = Some(Page { path, title, blocks, words });
+        self.screen = Screen::Reader;
+        self.playing = false;
+        self.pin_pending = true;
+        self.prev_offset = -1.0;
+        self.persist();
+    }
+
+    fn set_focus(&mut self, idx: usize, pin: bool) {
+        let Some(page) = &self.page else { return };
+        if page.words.is_empty() {
+            return;
+        }
+        self.focus = idx.min(page.words.len() - 1);
+        self.focus_block = page.words[self.focus].block;
+        if !self.speech_driving && self.cur_sent.is_some() {
+            self.cancel_speech();
+            if pin { self.pin_pending = true; }
+        }
+        if pin {
+            self.pin_pending = true;
+        }
+    }
+
+    fn para_jump(&mut self, dir: i32) {
+        let Some(page) = &self.page else { return };
+        let mut target = self.focus_block as i32 + dir;
+        while target >= 0 && (target as usize) < page.blocks.len() {
+            let b = target as usize;
+            if page.words.iter().any(|w| w.block == b) {
+                let first = page.words.iter().position(|w| w.block == b).unwrap();
+                self.set_focus(first, true);
+                return;
+            }
+            target += dir;
+        }
+    }
+
+    fn sentence_at(&self, from: usize) -> usize {
+        let Some(page) = &self.page else { return from };
+        let block = page.words[from].block;
+        let mut end = from;
+        while end + 1 < page.words.len() && page.words[end + 1].block == block && end + 1 - from < 48 {
+            let w = &page.words[end].text;
+            if w.ends_with(|c| ".!?\u{2026}".contains(c)) { break; }
+            end += 1;
+        }
+        end
+    }
+    /// First word >= from that is worth narrating (skips code blocks entirely).
+    fn speakable_start(&self, from: usize) -> Option<usize> {
+        let page = self.page.as_ref()?;
+        let mut i = from;
+        while i < page.words.len() {
+            let b = page.words[i].block;
+            if page.blocks[b].kind == BlockKind::Code {
+                while i < page.words.len() && page.words[i].block == b { i += 1; }
+            } else {
+                return Some(i);
+            }
+        }
+        None
+    }
+    fn speak_text(&self, start: usize, end: usize) -> String {
+        let Some(page) = &self.page else { return String::new() };
+        page.words[start..=end].iter().map(|w| w.text.trim_start_matches(['\u{2022}', '#', '*', '|', '`']).to_string())
+            .collect::<Vec<_>>().join(" ")
+    }
+    fn request_sentence(&mut self, start: usize) -> Option<(u64, usize, usize)> {
+        let tx = self.tts_tx.clone()?;
+        let end = self.sentence_at(start);
+        let text = self.speak_text(start, end);
+        if text.trim().is_empty() { return None; }
+        self.tts_seq += 1;
+        let id = self.tts_seq;
+        let scale = (190.0 / self.wpm.max(40.0)).clamp(0.6, 1.7);
+        let model = self.voices.get(self.voice_idx).map(|v| v.2.clone())
+            .unwrap_or_else(|| self.root.join("tts/voice/en_US-lessac-medium.onnx"));
+        let _ = tx.send((id, text, scale, model));
+        Some((id, start, end))
+    }
+    fn spawn_player(&self, wav: &Path) -> Option<Child> {
+        for prog in ["paplay", "pw-play"] {
+            if find_in_path(prog) {
+                if let Ok(c) = Command::new(prog).arg(wav).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+                    return Some(c);
+                }
+            }
+        }
+        if find_in_path("ffplay") {
+            return Command::new("ffplay").args(["-nodisp", "-autoexit", "-loglevel", "quiet"]).arg(wav)
+                .stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
+        }
+        None
+    }
+    fn start_playing(&mut self, ready: ReadySent) {
+        let Some(child) = self.spawn_player(&ready.wav) else {
+            let _ = std::fs::remove_file(&ready.wav);
+            return;
+        };
+        let weights: Vec<f32> = if let Some(page) = &self.page {
+            page.words[ready.start..=ready.end].iter().map(|w| w.text.chars().count() as f32 + 1.0).collect()
+        } else { vec![] };
+        let total: f32 = weights.iter().sum();
+        self.cur_sent = Some(SentPlay {
+            start: ready.start, end: ready.end, weights, total,
+            started: Instant::now(), dur: ready.dur.max(0.05), child, wav: ready.wav.clone(),
+        });
+        self.req_cur = None;
+        self.ready_cur = None;
+        // prefetch the next sentence while this one plays
+        if self.req_next.is_none() && self.ready_next.is_none() {
+            if let Some(nxt) = self.speakable_start(ready.end + 1) {
+                self.req_next = self.request_sentence(nxt);
+            }
+        }
+        self.speech_driving = true;
+        self.set_focus(ready.start, true);
+        self.speech_driving = false;
+        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+            eprintln!("[voice] speak words {}..={} dur={:.2}s", ready.start, ready.end, ready.dur);
+        }
+    }
+    fn cancel_speech(&mut self) {
+        if let Some(mut cur) = self.cur_sent.take() {
+            let _ = cur.child.kill();
+            let _ = cur.child.wait();
+            let _ = std::fs::remove_file(&cur.wav);
+        }
+        for r in [self.ready_cur.take(), self.ready_next.take()].into_iter().flatten() {
+            let _ = std::fs::remove_file(&r.wav);
+        }
+        self.req_cur = None;
+        self.req_next = None;
+    }
+    fn update_speech(&mut self) {
+        if !self.playing || !self.voice_on || !self.tts_available {
+            if self.cur_sent.is_some() { self.cancel_speech(); }
+            return;
+        }
+        // collect finished generations (lock released before touching self)
+        let mut msgs: Vec<(u64, PathBuf, f32)> = Vec::new();
+        if let Some(rx) = self.tts_rx.clone() {
+            if let Ok(mut rx) = rx.lock() {
+                while let Ok(m) = rx.try_recv() { msgs.push(m); }
+            }
+        }
+        {
+            for (id, wav, dur) in msgs {
+                    if wav.as_os_str().is_empty() {
+                        // synthesis failed even after fallback: skip ahead, never stall
+                        if self.req_cur.map(|r| r.0) == Some(id) {
+                            self.req_cur = None;
+                            if let Some(s) = self.speakable_start(self.focus + 1) {
+                                self.speech_driving = true;
+                                self.set_focus(s, true);
+                                self.speech_driving = false;
+                            } else { self.playing = false; }
+                        } else if self.req_next.map(|r| r.0) == Some(id) {
+                            self.req_next = None;
+                        }
+                        continue;
+                    }
+                    if self.req_cur.map(|r| r.0) == Some(id) {
+                        let (_, start, end) = self.req_cur.unwrap();
+                        self.ready_cur = Some(ReadySent { start, end, wav, dur });
+                    } else if self.req_next.map(|r| r.0) == Some(id) {
+                        let (_, start, end) = self.req_next.unwrap();
+                        self.ready_next = Some(ReadySent { start, end, wav, dur });
+                        self.req_next = None;
+                    } else {
+                        let _ = std::fs::remove_file(&wav);
+                    }
+            }
+        }
+        // external jump (arrows set speech_driving=false paths / scroll sync) left the sentence?
+        if let Some(cur) = &self.cur_sent {
+            if self.focus < cur.start || self.focus > cur.end {
+                self.cancel_speech();
+            }
+        }
+        if self.cur_sent.is_none() {
+            if let Some(r) = self.ready_cur.take() {
+                self.start_playing(r);
+            } else if let Some(r) = self.ready_next.take() {
+                // prefetched sentence is exactly where we are
+                if r.start == self.focus {
+                    self.start_playing(r);
+                } else {
+                    // stale prefetch (user jumped): start fresh from focus
+                    let _ = std::fs::remove_file(&r.wav);
+                }
+            }
+            if self.cur_sent.is_none() && self.req_cur.is_none() && self.ready_cur.is_none() {
+                match self.speakable_start(self.focus) {
+                    Some(s) => {
+                        if s != self.focus {
+                            self.speech_driving = true;
+                            self.set_focus(s, true);
+                            self.speech_driving = false;
+                        }
+                        self.req_cur = self.request_sentence(s);
+                    }
+                    None => { self.playing = false; }
+                }
+            }
+            return;
+        }
+        // playing: interpolate the lit word over the audio duration
+        let (elapsed, dur, start, end, total, weights) = {
+            let cur = self.cur_sent.as_ref().unwrap();
+            (cur.started.elapsed().as_secs_f32(), cur.dur, cur.start, cur.end, cur.total, cur.weights.clone())
+        };
+        if elapsed >= dur {
+            let mut cur = self.cur_sent.take().unwrap();
+            let _ = cur.child.kill();
+            let _ = cur.child.wait();
+            let _ = std::fs::remove_file(&cur.wav);
+            let nwords = self.page.as_ref().map(|p| p.words.len()).unwrap_or(0);
+            if end + 1 >= nwords {
+                self.playing = false;
+                self.cancel_speech();
+                return;
+            }
+            let nxt = self.speakable_start(end + 1);
+            match nxt {
+                None => { self.playing = false; self.cancel_speech(); return; }
+                Some(nxt) => {
+                    self.speech_driving = true;
+                    self.set_focus(nxt, true);
+                    self.speech_driving = false;
+                    if let Some(r) = self.ready_next.take() {
+                        if r.start == nxt {
+                            self.start_playing(r);
+                        } else {
+                            let _ = std::fs::remove_file(&r.wav);
+                            if self.req_next.is_some() && self.req_next.map(|r| r.1) == Some(nxt) {
+                                self.req_cur = self.req_next.take();
+                            } else {
+                                self.req_next = None;
+                                self.req_cur = self.request_sentence(nxt);
+                            }
+                        }
+                    } else if self.req_next.is_some() && self.req_next.map(|r| r.1) == Some(nxt) {
+                        self.req_cur = self.req_next.take();
+                    } else {
+                        self.req_next = None;
+                        self.req_cur = self.request_sentence(nxt);
+                    }
+                }
+            }
+            return;
+        }
+        if total > 0.0 {
+            let target = (elapsed / dur) * total;
+            let mut acc = 0.0f32;
+            let mut idx = weights.len().saturating_sub(1);
+            for (i, w) in weights.iter().enumerate() {
+                acc += w;
+                if target <= acc { idx = i; break; }
+            }
+            let gi = start + idx;
+            if gi != self.focus {
+                self.speech_driving = true;
+                self.set_focus(gi, true);
+                self.speech_driving = false;
+            }
+        }
+        let _ = end;
+    }
+
+    fn toggle_play(&mut self) {
+        self.playing = !self.playing;
+        if !self.playing { self.cancel_speech(); }
+        if self.playing {
+            self.last_step = Instant::now();
+            self.pin_pending = true;
+        }
+    }
+
+    fn toggle_voice(&mut self) {
+        if !self.tts_available { return; }
+        self.voice_on = !self.voice_on;
+        if !self.voice_on { self.cancel_speech(); }
+        if self.voice_on && !self.playing { self.toggle_play(); }
+        self.persist();
+    }
+    fn set_voice(&mut self, idx: usize) {
+        if idx == self.voice_idx || idx >= self.voices.len() { return; }
+        self.cancel_speech();
+        self.voice_idx = idx;
+        self.persist();
+        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+            eprintln!("[voice] model -> {}", self.voices[idx].0);
+        }
+    }
+    fn toggle_bookmark(&mut self) {
+        let Some(page) = &self.page else { return };
+        let bm = Bookmark { title: page.title.clone(), path: page.path.clone() };
+        if let Some(pos) = self.bookmarks.iter().position(|b| b.path == bm.path) {
+            self.bookmarks.remove(pos);
+        } else {
+            self.bookmarks.push(bm);
+        }
+        self.persist();
+    }
+    fn is_bookmarked(&self) -> bool {
+        self.page.as_ref().is_some_and(|p| self.bookmarks.iter().any(|b| b.path == p.path))
+    }
+
+    fn texts(&mut self) -> &HashMap<String, HashMap<String, String>> {
+        if self.texts.is_none() {
+            self.texts = std::fs::read_to_string(self.root.join("library/texts.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok());
+        }
+        self.texts.as_ref().unwrap()
+    }
+
+    // ------------------------------------------------------------- reader render
+    fn reader(&mut self, ui: &mut egui::Ui) {
+        let Some(page) = &self.page else { return };
+        let (bg, dim_t, _faint, surface) = if self.dark {
+            (BG, TEXT_DIM, TEXT_FAINT, SURFACE)
+        } else {
+            (BG_L, DIM_L, FAINT_L, SURFACE_L)
+        };
+        ui.painter().rect_filled(ui.max_rect(), 0.0, bg);
+
+        let focus = self.focus;
+        let focus_block = self.focus_block;
+        let font = self.font;
+        let dim_on = self.dim;
+        let wrap_w = ui.available_width().min(780.0);
+        let mut word_rects: Vec<Rect> = Vec::with_capacity(page.words.len());
+        let mut link_clicked: Option<String> = None;
+        let pointer: Option<egui::Pos2> = ui.input(|i| i.pointer.hover_pos());
+        let mut click_pos: Option<egui::Pos2> = None;
+        let mut line_y = 0.0f32;
+
+        // block -> global word indices
+        let mut block_words: Vec<Vec<usize>> = vec![Vec::new(); page.blocks.len()];
+        for (wi, w) in page.words.iter().enumerate() {
+            block_words[w.block].push(wi);
+        }
+
+        let scroll = ScrollArea::vertical()
+            .id_salt("reader-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(780.0);
+                    ui.add_space(18.0);
+                    let clip = ui.clip_rect();
+                    line_y = clip.min.y + clip.height() * 0.38;
+                    // focus line band (karaoke-style guide, very subtle)
+                    if dim_on {
+                        let band = Rect::from_min_max(
+                            egui::pos2(clip.min.x, line_y - font * 0.85),
+                            egui::pos2(clip.max.x, line_y + font * 0.85),
+                        );
+                        ui.painter().rect_filled(band, 0.0, RED.gamma_multiply(0.055));
+                        ui.painter().hline(egui::Rangef::new(clip.min.x, clip.max.x), band.min.y, Stroke::new(1.0, RED.gamma_multiply(0.28)));
+                        ui.painter().hline(egui::Rangef::new(clip.min.x, clip.max.x), band.max.y, Stroke::new(1.0, RED.gamma_multiply(0.28)));
+                    }
+
+                    for (bi, block) in page.blocks.iter().enumerate() {
+                        let gwords = &block_words[bi];
+                        let dist = (bi as i32 - focus_block as i32).unsigned_abs() as f32;
+                        let alpha: f32 = if !dim_on {
+                            1.0
+                        } else if dist == 0.0 {
+                            1.0
+                        } else if dist == 1.0 {
+                            0.78
+                        } else if dist == 2.0 {
+                            0.55
+                        } else {
+                            0.34
+                        };
+                        let heading = matches!(block.kind, BlockKind::Heading(_));
+                        let code_block = block.kind == BlockKind::Code;
+                        let (size, pad_top) = match block.kind {
+                            BlockKind::Heading(1) => (font * 1.75, 30.0),
+                            BlockKind::Heading(2) => (font * 1.4, 26.0),
+                            BlockKind::Heading(_) => (font * 1.18, 20.0),
+                            BlockKind::Code => (font * 0.82, 12.0),
+                            _ => (font, 6.0),
+                        };
+                        ui.add_space(pad_top);
+
+                        // build job; track per-global-word glyph ranges
+                        let mut job = LayoutJob::default();
+                        job.wrap.max_width = wrap_w - if code_block { 20.0 } else { 0.0 };
+                        let mut glyph_cursor = 0usize;
+                        let mut ranges: HashMap<usize, (usize, usize)> = HashMap::new();
+                        job.append("", 0.0, TextFormat::default());
+                        if block.kind == BlockKind::List {
+                            let p = "•  ";
+                            job.append(p, 0.0, TextFormat {
+                                font_id: FontId::new(size, FontFamily::Proportional),
+                                color: dim_t,
+                                ..Default::default()
+                            });
+                            glyph_cursor += p.chars().count();
+                        }
+                        if block.kind == BlockKind::Quote {
+                            let p = "❝ ";
+                            job.append(p, 0.0, TextFormat {
+                                font_id: FontId::new(size, FontFamily::Proportional),
+                                color: RED_SOFT.gamma_multiply(alpha),
+                                ..Default::default()
+                            });
+                            glyph_cursor += p.chars().count();
+                        }
+                        let mut wi_iter = gwords.iter().copied();
+                        for seg in &block.segs {
+                            let is_now_seg = true;
+                            let _ = is_now_seg;
+                            let seg_font = if code_block || seg.style == SegStyle::Code {
+                                FontId::new(size, FontFamily::Monospace)
+                            } else {
+                                FontId::new(size, FontFamily::Proportional)
+                            };
+                            for token in seg.text.split_whitespace() {
+                                let gi = wi_iter.next();
+                                let is_focus = gi == Some(focus);
+                                let base = if seg.link.is_some() {
+                                    RED_SOFT
+                                } else if heading {
+                                    TEXT
+                                } else {
+                                    TEXT
+                                };
+                                let col = if self.dark {
+                                    if is_focus {
+                                        Color32::WHITE
+                                    } else {
+                                        base.gamma_multiply(alpha * if seg.style == SegStyle::Italic { 0.92 } else { 1.0 })
+                                    }
+                                } else if is_focus {
+                                    Color32::WHITE
+                                } else {
+                                    TEXT_L.gamma_multiply(alpha)
+                                };
+                                let col = if !self.dark && seg.link.is_some() { RED } else { col };
+                                let start = glyph_cursor;
+                                job.append(token, 0.0, TextFormat {
+                                    font_id: seg_font.clone(),
+                                    color: col,
+                                    italics: seg.style == SegStyle::Italic,
+                                    ..Default::default()
+                                });
+                                glyph_cursor += token.chars().filter(|c| *c != '\n').count();
+                                if let Some(g) = gi {
+                                    ranges.insert(g, (start, glyph_cursor));
+                                }
+                                // trailing space as its own (non-word) section
+                                job.append(" ", 0.0, TextFormat {
+                                    font_id: seg_font.clone(),
+                                    color: col,
+                                    ..Default::default()
+                                });
+                                glyph_cursor += 1;
+                            }
+                        }
+                        if code_block {
+                            // newlines between lines: represented via separate segs already flattened;
+                            // add explicit breaks by rebuilding handled in parser (spaces) — fine.
+                        }
+                        let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        let h = galley.size().y.max(size * 1.4);
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(wrap_w, h + 4.0), Sense::click());
+                        if resp.clicked() {
+                            click_pos = ui.input(|i| i.pointer.interact_pos());
+                        }
+                        let origin = rect.min + Vec2::new(if code_block { 10.0 } else { 0.0 }, 2.0);
+                        if code_block {
+                            ui.painter().rect_filled(
+                                Rect::from_min_max(origin - Vec2::new(10.0, 4.0), origin + Vec2::new(wrap_w - 2.0, h + 6.0)),
+                                10.0,
+                                surface,
+                            );
+                        }
+                        if block.kind == BlockKind::Quote {
+                            ui.painter().rect_filled(
+                                Rect::from_min_max(origin - Vec2::new(8.0, 0.0), egui::pos2(origin.x - 4.0, origin.y + h)),
+                                2.0,
+                                RED.gamma_multiply(0.7 * alpha),
+                            );
+                        }
+                        // glyph rects (flattened in reading order)
+                        let glyph_rects: Vec<Rect> = glyph_rects_of(&galley, origin);
+                        // focus pill behind the lit word
+                        if gwords.contains(&focus) {
+                            if let Some(&(a, b)) = ranges.get(&focus) {
+                                if let Some(r) = union_range(&glyph_rects, a, b) {
+                                    let pill = r.expand2(Vec2::new(4.0, 1.5));
+                                    ui.painter().rect_filled(pill, 6.0, RED);
+                                    let shadow = Rect::from_min_max(pill.min + Vec2::new(0.0, 2.0), pill.max + Vec2::new(0.0, 2.0));
+                                    ui.painter().rect_filled(shadow, 6.0, RED.gamma_multiply(0.25));
+                                }
+                            }
+                        }
+                        ui.painter().galley(origin, galley, TEXT);
+                        // record this block's word rects in global order
+                        for &g in gwords {
+                            let r = ranges
+                                .get(&g)
+                                .and_then(|&(a, b)| union_range(&glyph_rects, a, b))
+                                .unwrap_or(Rect::NOTHING);
+                            word_rects.push(r);
+                        }
+                    }
+                    ui.add_space(120.0);
+
+                    // pin focus word to the line (play / arrows / click)
+                    if self.pin_pending {
+                        if let Some(r) = word_rects.get(focus) {
+                            if r.is_finite() && r.width() > 0.0 {
+                                let delta = r.center().y - line_y;
+                                if delta.abs() > 3.0 {
+                                    ui.scroll_with_delta(Vec2::new(0.0, -delta));
+                                }
+                            }
+                        }
+                        self.pin_pending = false;
+                    }
+                });
+            });
+
+        self.line_y = line_y;
+        // click a word -> it becomes the lit word (link word -> open it)
+        if let Some(pos) = click_pos.or_else(|| if ui.input(|i| i.pointer.primary_clicked() && i.pointer.hover_pos().is_some()) { pointer } else { None }) {
+            if let Some(wi) = word_rects.iter().position(|r| r.is_finite() && r.contains(pos)) {
+                if let Some(link) = page.words.get(wi).and_then(|w| w.link.clone()) {
+                    if link.starts_with("http") {
+                        ui.ctx().open_url(egui::OpenUrl { url: link, new_tab: false });
+                    } else if !link.starts_with('#') {
+                        let dest = page.path.parent().map(|p| p.join(link.split('#').next().unwrap_or("")));
+                        if let Some(d) = dest {
+                            if d.exists() {
+                                self.open_path(d, "");
+                                return;
+                            }
+                        }
+                    }
+                }
+                self.set_focus(wi, false);
+                self.playing = false;
+            }
+        }
+        self.word_rects = word_rects;
+
+        // user scrolled? -> move the lit word to the focus line (only source of truth update)
+        let off = scroll.state.clamped_offset().y;
+        if self.prev_offset >= 0.0 && (off - self.prev_offset).abs() > 0.5 && !self.playing {
+            if let Some(wi) = selfocus_at_line(&self.word_rects, self.line_y) {
+                self.focus = wi;
+                if let Some(p) = &self.page {
+                    self.focus_block = p.words[wi].block;
+                }
+            }
+        }
+        self.prev_offset = off;
+        let _ = bg;
+    }
+
+    fn player_bar(&mut self, ui: &mut egui::Ui) {
+        let (title, prog) = if let Some(p) = &self.page {
+            (format!("{} · {}", p.title, p.words.len().max(1)), self.focus as f32 / p.words.len().max(1) as f32)
+        } else {
+            (String::new(), 0.0)
+        };
+        let mut toggle = false;
+        let mut wpm = self.wpm;
+        let mut step: i32 = 0;
+        let mut para: i32 = 0;
+        let mut font_delta: i32 = 0;
+        let mut seek: Option<f32> = None;
+        Frame::new()
+            .fill(if self.dark { MENU } else { SURFACE_L })
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                // progress hairline (click to seek)
+                let (pr, presp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::click());
+                let painter = ui.painter();
+                painter.rect_filled(pr, 4.0, glass(if self.dark { 0.16 } else { 0.12 }));
+                let fill = Rect::from_min_max(pr.min, egui::pos2(pr.min.x + pr.width() * prog, pr.max.y));
+                painter.rect_filled(fill, 4.0, RED);
+                if presp.clicked() {
+                    if let Some(p) = presp.interact_pointer_pos() {
+                        seek = Some(((p.x - pr.min.x) / pr.width()).clamp(0.0, 1.0));
+                    }
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.set_width(ui.available_width());
+                    let b = |ui: &mut egui::Ui, label: &str, tip: &str| {
+                        let btn = egui::Button::new(RichText::new(label).size(15.0))
+                            .corner_radius(CornerRadius::same(255));
+                        let r = ui.add_sized(Vec2::new(38.0, 38.0), btn).on_hover_text(tip);
+                        r.clicked()
+                    };
+                    if b(ui, "⏮", "Previous paragraph (↑)") { para = -1; }
+                    if b(ui, "◀", "Previous word (←)") { step = -1; }
+                    let play_label = if self.playing { "❚❚" } else { "▶" };
+                    let play = egui::Button::new(
+                        RichText::new(play_label).size(17.0).color(Color32::WHITE),
+                    )
+                    .fill(RED)
+                    .corner_radius(CornerRadius::same(255));
+                    if ui.add_sized(Vec2::new(52.0, 52.0), play).on_hover_text("Read aloud-focus: move word by word (Space)").clicked() {
+                        toggle = true;
+                    }
+                    if b(ui, "▶", "Next word (→)") { step = 1; }
+                    if b(ui, "⏭", "Next paragraph (↓)") { para = 1; }
+                    ui.separator();
+                    // title cell: painter-drawn in a fixed slice, can never overlap neighbours
+                    let avail_now = ui.available_width();
+                    let tw = if avail_now > 760.0 { (avail_now * 0.30).clamp(80.0, 260.0) } else { 0.0 };
+                    if tw > 0.0 {
+                        let (trect, _) = ui.allocate_exact_size(Vec2::new(tw, 40.0), Sense::hover());
+                        let maxchars = (tw / 6.5) as usize;
+                        let short: String = title.chars().take(maxchars).collect();
+                        let short = if title.chars().count() > maxchars { format!("{short}…") } else { short };
+                        let tcol = if self.dark { TEXT_DIM } else { DIM_L };
+                        let tjob = LayoutJob::simple(short, FontId::new(13.0, FontFamily::Proportional), tcol, tw);
+                        let tg = ui.ctx().fonts_mut(|f| f.layout_job(tjob));
+                        ui.painter().galley(trect.min + Vec2::new(2.0, 12.0), tg, tcol);
+                    }
+                    let wl = format!("{wpm:.0} wpm");
+                    let slider_w = if avail_now > 760.0 { 185.0 } else if avail_now > 560.0 { 140.0 } else { 105.0 };
+                    ui.add_sized(Vec2::new(slider_w, 32.0), egui::Slider::new(&mut wpm, 60.0..=420.0).text(wl))
+                        .on_hover_text("Reading speed");
+                    if self.tts_available && !self.voices.is_empty() {
+                        let cur_label = self.voices[self.voice_idx].1.split('·').next().unwrap_or("Voice").trim().to_string();
+                        let mut chosen: Option<usize> = None;
+                        ui.menu_button(RichText::new(format!("🎙 {cur_label} ▾")).size(13.0), |ui| {
+                            ui.label(RichText::new("Offline narrator voice").size(12.0).color(TEXT_FAINT));
+                            for (i, (_, label, _)) in self.voices.iter().enumerate() {
+                                let mark = if i == self.voice_idx { "● " } else { "○ " };
+                                if ui.button(RichText::new(format!("{mark}{label}")).size(13.0)).clicked() { chosen = Some(i); }
+                            }
+                        }).response.on_hover_text("Choose narrator voice (all offline, tiny models)");
+                        if let Some(i) = chosen { self.set_voice(i); }
+                    }
+                    let v_enabled = self.tts_available;
+                    let v_lbl = if self.voice_on { "🔊 Voice" } else { "🔇 Voice" };
+                    let v_btn = egui::Button::new(RichText::new(v_lbl).size(13.0).color(if v_enabled { if self.voice_on { RED_SOFT } else { TEXT } } else { TEXT_FAINT }))
+                        .fill(if self.voice_on { RED.gamma_multiply(0.25) } else { Color32::TRANSPARENT });
+                    let v_tip = if v_enabled { "Human offline narration (Piper) synced to the lit word — V" } else { "Offline voice (Piper) not installed in tts/" };
+                    if ui.add(v_btn).on_hover_text(v_tip).clicked() { self.toggle_voice(); }
+                    let dim_lbl = if avail_now > 760.0 { if self.dim { "◎ focused" } else { "◎ focus" } } else { "◎" };
+                    if ui.button(RichText::new(dim_lbl).size(13.0)).on_hover_text("Dim everything but the focus block (F)").clicked() {
+                        self.dim = !self.dim;
+                    }
+                    if ui.button(RichText::new("A−").size(14.0)).on_hover_text("Smaller text (−)").clicked() { font_delta = -1; }
+                    if ui.button(RichText::new("A+").size(14.0)).on_hover_text("Bigger text (+)").clicked() { font_delta = 1; }
+                });
+                            });
+        if let Some(f) = seek {
+            if let Some(p) = &self.page {
+                self.set_focus((f * p.words.len() as f32) as usize, true);
+            }
+        }
+        if step != 0 && self.focus > 0 || step > 0 {
+            self.playing = false;
+            let n = self.focus as i32 + step;
+            self.set_focus(n.max(0) as usize, true);
+        }
+        if para != 0 {
+            self.para_jump(para);
+        }
+        if font_delta != 0 {
+            self.font = (self.font + font_delta as f32).clamp(14.0, 30.0);
+            self.persist();
+        }
+        if (wpm - self.wpm).abs() > 0.5 {
+            self.wpm = wpm;
+            self.persist();
+        }
+        if toggle {
+            self.toggle_play();
+        }
+    }
+}
+
+fn i_key_v(ctx: &egui::Context) -> bool { ctx.input(|i| i.key_pressed(Key::V)) }
+fn voice_label(stem: &str) -> String {
+    if stem.contains("ryan") { "Ryan · warm, most human ⭐".into() }
+    else if stem.contains("lessac") { "Lessac · fast & light".into() }
+    else if stem.contains("amy") { "Amy · clear female".into() }
+    else if stem.contains("alan") { "Alan · British".into() }
+    else { stem.trim_start_matches("en_US-").trim_start_matches("en_GB-").replace('-', " · ").into() }
+}
+fn glyph_rects_of(galley: &egui::Galley, origin: egui::Pos2) -> Vec<Rect> {
+    let mut out = Vec::new();
+    for row in &galley.rows {
+        let y = origin.y + row.pos.y;
+        let h = if row.size.y > 1.0 { row.size.y } else { 20.0 };
+        for g in &row.glyphs {
+            out.push(Rect::from_min_size(
+                egui::pos2(origin.x + row.pos.x + g.pos.x, y),
+                Vec2::new(g.advance_width.max(1.0), h),
+            ));
+        }
+    }
+    out
+}
+fn union_range(rects: &[Rect], a: usize, b: usize) -> Option<Rect> {
+    if a >= rects.len() || b <= a {
+        return None;
+    }
+    let b = b.min(rects.len());
+    let mut r = rects[a];
+    for x in &rects[a + 1..b] {
+        r = r.union(*x);
+    }
+    Some(r)
+}
+fn selfocus_at_line(rects: &[Rect], line_y: f32) -> Option<usize> {
+    rects.iter().position(|r| r.is_finite() && r.width() > 0.0 && r.max.y >= line_y)
+}
+
+fn apply_visuals(ctx: &egui::Context, dark: bool) {
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    v.panel_fill = if dark { BG } else { BG_L };
+    v.window_fill = if dark { SURFACE } else { Color32::WHITE };
+    v.extreme_bg_color = if dark { SURFACE } else { SURFACE_L };
+    v.override_text_color = Some(if dark { TEXT } else { TEXT_L });
+    v.selection.bg_fill = RED.gamma_multiply(0.45);
+    v.hyperlink_color = RED_SOFT;
+    let r = CornerRadius::same(10);
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+        w.corner_radius = r;
+        w.bg_fill = glass(0.10);
+        w.weak_bg_fill = glass(0.10);
+        w.bg_stroke = Stroke::NONE;
+    }
+    v.widgets.hovered.bg_fill = glass(0.18);
+    v.widgets.active.bg_fill = RED.gamma_multiply(0.85);
+    ctx.set_visuals(v);
+}
+
+impl App {
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let q = self.query.trim().to_lowercase();
+        egui::ScrollArea::vertical().id_salt("side").auto_shrink([false, false]).show(ui, |ui| {
+            if !self.bookmarks.is_empty() {
+                egui::CollapsingHeader::new(RichText::new(format!("🔖 Bookmarks ({})", self.bookmarks.len())).size(14.0))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        let bms = self.bookmarks.clone();
+                        for bm in &bms {
+                            if ui.button(RichText::new(&bm.title).size(13.0)).clicked() {
+                                let (p, t) = (bm.path.clone(), bm.title.clone());
+                                self.open_path(p, &t);
+                                return;
+                            }
+                        }
+                    });
+                ui.separator();
+            }
+            if !q.is_empty() {
+                if ui.label(RichText::new(format!("🔎 “{q}”")).color(TEXT_DIM).size(13.0)).clicked() {}
+                let mut hits: Vec<(String, String, PathBuf, String)> = Vec::new(); // book, title, path, snippet
+                for book in &self.index.books {
+                    for c in &book.chapters {
+                        if hits.len() >= 40 { break; }
+                        if c.title.to_lowercase().contains(&q) {
+                            hits.push((book.title.clone(), c.title.trim().into(), book.root.join(&c.path), String::new()));
+                        }
+                    }
+                }
+                let texts = self.texts().clone();
+                'outer: for book in &self.index.books {
+                    if book.kind != "book" { continue; }
+                    let Some(pages) = texts.get(&book.id) else { continue };
+                    for (rel, text) in pages {
+                        if hits.len() >= 60 { break 'outer; }
+                        let low = text.to_lowercase();
+                        if let Some(i) = low.find(&q) {
+                            let title = book
+                                .chapters
+                                .iter()
+                                .find(|c| c.path == *rel)
+                                .map(|c| c.title.trim().to_string())
+                                .unwrap_or_else(|| rel.clone());
+                            let snip = text.get(i.saturating_sub(60)..(i + 110).min(text.len())).unwrap_or("").to_string();
+                            hits.push((book.title.clone(), title, book.root.join(rel), snip));
+                        }
+                    }
+                }
+                if hits.is_empty() {
+                    ui.label(RichText::new("No hits — std/core use their own search box on the page.").color(TEXT_FAINT).size(12.0));
+                }
+                for (btitle, title, path, snip) in hits {
+                    let label = if snip.is_empty() {
+                        format!("{title}\n{btitle}")
+                    } else {
+                        format!("{title}\n…{snip}…")
+                    };
+                    if ui.button(RichText::new(label).size(12.5)).clicked() {
+                        self.open_path(path, &title);
+                        return;
+                    }
+                }
+                return;
+            }
+            for book in self.index.books.clone() {
+                let icon = if book.kind == "book" { "📖" } else { "🦀" };
+                let head = format!("{icon} {} ({})", book.title, book.chapters.len().max(1));
+                let open = self.page.as_ref().is_some_and(|p| p.path.starts_with(&book.root));
+                egui::CollapsingHeader::new(RichText::new(head).size(14.0))
+                    .default_open(open)
+                    .show(ui, |ui| {
+                        if !book.blurb.is_empty() {
+                            ui.label(RichText::new(&book.blurb).color(TEXT_FAINT).size(11.5));
+                        }
+                        if book.chapters.is_empty() {
+                            if ui.button(RichText::new("Open book →").size(13.0)).clicked() {
+                                self.open_path(book.root.join(&book.entry), &book.title);
+                                return;
+                            }
+                        }
+                        for c in &book.chapters {
+                            let cur = self.page.as_ref().is_some_and(|p| p.path == book.root.join(&c.path));
+                            let mut btn = egui::Button::new(RichText::new(c.title.trim()).size(13.0));
+                            if cur {
+                                btn = btn.fill(RED.gamma_multiply(0.35));
+                            }
+                            if ui.add(btn).clicked() {
+                                self.open_path(book.root.join(&c.path), &c.title);
+                                return;
+                            }
+                        }
+                    });
+            }
+        });
+    }
+
+    fn home(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.set_max_width(1040.0);
+                ui.add_space(26.0);
+                ui.label(RichText::new("🦀 RustBook").size(34.0).strong().color(RED_SOFT));
+                ui.label(
+                    RichText::new("Complete offline Rust library — pick a book, press Space, read with the moving word.")
+                        .size(15.0)
+                        .color(TEXT_DIM),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("← → move the lit word · scroll and it follows · ↑ ↓ paragraphs · F focus · click any word to read from there")
+                        .size(12.5)
+                        .color(TEXT_FAINT),
+                );
+                ui.add_space(22.0);
+            });
+            let mut open: Option<(PathBuf, String)> = None;
+            let avail_w = ui.clip_rect().width().min(1040.0);
+              ui.vertical_centered(|ui| {
+                ui.set_max_width(avail_w);
+                ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(avail_w);
+                for book in &self.index.books {
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(300.0, 124.0), Sense::click());
+                    let p = ui.painter();
+                    let fill = if resp.hovered() { MENU } else { SURFACE };
+                    p.rect_filled(rect, CornerRadius::same(16), fill);
+                    if resp.hovered() {
+                        p.rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.5, RED.gamma_multiply(0.8)), egui::StrokeKind::Inside);
+                    }
+                    // cover tile: first letter in accent rounded square
+                    let initial = book.title.chars().find(|c| c.is_alphabetic()).unwrap_or('R');
+                    let tile = Rect::from_min_size(rect.min + Vec2::new(14.0, 14.0), Vec2::new(52.0, 52.0));
+                    p.rect_filled(tile, CornerRadius::same(12), RED.gamma_multiply(0.9));
+                    let job = LayoutJob::simple(
+                        initial.to_string(),
+                        FontId::new(26.0, FontFamily::Proportional),
+                        Color32::WHITE,
+                        tile.width(),
+                    );
+                    let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                    p.galley(tile.min + Vec2::new(16.0, 11.0), g, Color32::WHITE);
+                    let mut job = LayoutJob::default();
+                    job.wrap.max_width = 200.0;
+                    job.append(&book.title, 0.0, TextFormat {
+                        font_id: FontId::new(17.0, FontFamily::Proportional),
+                        color: TEXT,
+                        ..Default::default()
+                    });
+                                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                    p.galley(rect.min + Vec2::new(80.0, 14.0), g, TEXT);
+                    let sub = format!(
+                        "{} · {} pages",
+                        if book.blurb.is_empty() { book.kind.clone() } else { book.blurb.clone() },
+                        book.chapters.len().max(1)
+                    );
+                    let mut job2 = LayoutJob::default();
+                    job2.wrap.max_width = 270.0;
+                    job2.append(&sub, 0.0, TextFormat {
+                        font_id: FontId::new(12.5, FontFamily::Proportional),
+                        color: TEXT_DIM,
+                        ..Default::default()
+                    });
+                    let g2 = ui.ctx().fonts_mut(|f| f.layout_job(job2));
+                    p.galley(rect.min + Vec2::new(14.0, 78.0), g2, TEXT_DIM);
+                    if resp.clicked() {
+                        let p = book
+                            .chapters
+                            .first()
+                            .map(|c| book.root.join(&c.path))
+                            .unwrap_or_else(|| book.root.join(&book.entry));
+                        open = Some((p, book.title.clone()));
+                    }
+                    ui.add_space(12.0);
+                }
+                });
+              });
+            if let Some((p, t)) = open {
+                self.open_path(p, &t);
+            }
+        });
+    }
+
+    fn handle_keys(&mut self, ctx: &egui::Context) {
+        let editing = ctx.memory(|m| m.focused().is_some());
+        let (space, left, right, up, down, f, plus, minus, esc, kmax, dkey) =
+            ctx.input(|i| {
+                (
+                    i.key_pressed(Key::Space),
+                    i.key_pressed(Key::ArrowLeft),
+                    i.key_pressed(Key::ArrowRight),
+                    i.key_pressed(Key::ArrowUp),
+                    i.key_pressed(Key::ArrowDown),
+                    i.key_pressed(Key::F),
+                    i.modifiers.shift || i.key_pressed(Key::Plus),
+                    i.key_pressed(Key::Minus),
+                    i.key_pressed(Key::Escape),
+                    i.modifiers.ctrl && i.key_pressed(Key::K),
+                    i.modifiers.ctrl && i.key_pressed(Key::D),
+                )
+            });
+        if kmax {
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new("top-search")));
+            return;
+        }
+        if dkey {
+            self.toggle_bookmark();
+            return;
+        }
+        if plus {
+            self.font = (self.font + 1.0).min(30.0);
+            self.persist();
+            return;
+        }
+        if minus {
+            self.font = (self.font - 1.0).max(14.0);
+            self.persist();
+            return;
+        }
+        if editing {
+            return;
+        }
+        if space && matches!(self.screen, Screen::Reader) {
+            self.toggle_play();
+        }
+        if f {
+            self.dim = !self.dim;
+        }
+        if i_key_v(&ctx) { self.toggle_voice(); }
+        if esc {
+            self.playing = false;
+            self.dim = false;
+        }
+        let shift = ctx.input(|i| i.modifiers.shift);
+        let step = if shift { 10 } else { 1 };
+        if right {
+            self.playing = false;
+            self.set_focus(self.focus + step, true);
+        }
+        if left {
+            self.playing = false;
+            self.set_focus(self.focus.saturating_sub(step), true);
+        }
+        if down {
+            self.para_jump(1);
+        }
+        if up {
+            self.para_jump(-1);
+        }
+        // play advance
+        if self.playing && !self.voice_on {
+            if let Some(p) = &self.page {
+                if self.focus + 1 >= p.words.len() {
+                    self.playing = false;
+                } else {
+                    let unit = 60_000.0 / self.wpm.max(1.0);
+                    let pause = p.words[self.focus].end_pause;
+                    if self.last_step.elapsed() >= Duration::from_millis((unit * pause) as u64) {
+                        self.last_step = Instant::now();
+                        self.set_focus(self.focus + 1, true);
+                    }
+                }
+            }
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.frames += 1;
+        if !self.shot_done && std::env::var_os("RUSTBOOK_SCREENSHOT").is_some() {
+            ctx.request_repaint();
+        }
+        if !self.shot_done && matches!(self.frames, 8 | 16 | 24 | 40) {
+            if let Ok(path) = std::env::var("RUSTBOOK_SCREENSHOT") {
+                self.shot_done = true;
+                ctx.request_screenshot(move |shot: std::sync::Arc<egui::ColorImage>| {
+                    eprintln!("SHOT {}x{}", shot.width(), shot.height());
+                    write_bmp(&path, &shot);
+                    std::process::exit(0);
+                });
+            }
+        }
+        self.handle_keys(&ctx);
+        self.update_speech();
+        if self.playing && self.voice_on { ctx.request_repaint_after(Duration::from_millis(30)); }
+
+        // top bar (ytm-rs style: slim, centred search, pill controls)
+        egui::Panel::top("topbar")
+            .frame(Frame::new().fill(if self.dark { SURFACE } else { Color32::WHITE }).inner_margin(egui::Margin::symmetric(10, 6)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let label = if self.show_sidebar { "⟨" } else { "☰" };
+                    if ui.button(RichText::new(label).size(16.0)).on_hover_text("Library sidebar").clicked() {
+                        self.show_sidebar = !self.show_sidebar;
+                    }
+                    if ui.button(RichText::new("🦀 RustBook").size(16.0).strong().color(RED_SOFT)).clicked() {
+                        self.screen = Screen::Home;
+                        self.playing = false;
+                    }
+                    ui.add_space(10.0);
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .id(egui::Id::new("top-search"))
+                            .hint_text("Search chapters & full text…  Ctrl+K")
+                            .desired_width(380.0),
+                    );
+                    if resp.changed() && !self.query.trim().is_empty() {
+                        self.show_sidebar = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        let theme = if self.dark { "☀" } else { "☾" };
+                        if ui.button(RichText::new(theme).size(15.0)).on_hover_text("Light / dark").clicked() {
+                            self.dark = !self.dark;
+                            apply_visuals(&ctx, self.dark);
+                            self.persist();
+                        }
+                        if matches!(self.screen, Screen::Reader) {
+                            let star = if self.is_bookmarked() { "★" } else { "☆" };
+                            if ui.button(RichText::new(star).size(16.0)).on_hover_text("Bookmark this page (Ctrl+D)").clicked() {
+                                self.toggle_bookmark();
+                            }
+                            let play_lbl = if self.playing { "❚❚ Pause" } else { "▶ Read" };
+                            if ui
+                                .button(RichText::new(play_lbl).size(14.0).strong())
+                                .on_hover_text("Word-focus play (Space)")
+                                .clicked()
+                            {
+                                self.toggle_play();
+                            }
+                        }
+                        if ui.button(RichText::new("⌂ Library").size(13.0)).clicked() {
+                            self.screen = Screen::Home;
+                            self.playing = false;
+                        }
+                    });
+                });
+            });
+
+        if self.show_sidebar {
+            egui::Panel::left("sidebar")
+                .resizable(false)
+                .exact_size(300.0)
+                .frame(Frame::new().fill(if self.dark { MENU.gamma_multiply(0.55) } else { SURFACE_L }))
+                .show(ui, |ui| self.sidebar(ui));
+        }
+
+        if matches!(self.screen, Screen::Reader) {
+            egui::Panel::bottom("player")
+                .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
+                .show(ui, |ui| self.player_bar(ui));
+        }
+
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
+            .show(ui, |ui| {
+                match self.screen {
+                    Screen::Home => self.home(ui),
+                    Screen::Reader => self.reader(ui),
+                }
+            });
+
+        // remember position when leaving a page / periodically while reading
+        if let Some(p) = &self.page {
+            let path = p.path.clone();
+            if self.saved_pos.get(&path) != Some(&self.focus) {
+                self.saved_pos.insert(path, self.focus);
+            }
+        }
+    }
+}
+
+fn write_bmp(path: &str, img: &egui::ColorImage) {
+    let (w, h) = (img.width() as u32, img.height() as u32);
+    let row = ((w * 3 + 3) / 4) * 4;
+    let data_size = row * h;
+    let mut v: Vec<u8> = Vec::with_capacity(54 + data_size as usize);
+    v.extend_from_slice(b"BM");
+    v.extend_from_slice(&(54 + data_size).to_le_bytes());
+    v.extend_from_slice(&[0u8; 4]);
+    v.extend_from_slice(&54u32.to_le_bytes());
+    v.extend_from_slice(&40u32.to_le_bytes());
+    v.extend_from_slice(&(w as i32).to_le_bytes());
+    v.extend_from_slice(&(h as i32).to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&24u16.to_le_bytes());
+    v.extend_from_slice(&[0u8; 24]);
+    for y in (0..h).rev() {
+        for x in 0..w {
+            let c = img.pixels[(y as usize) * (w as usize) + x as usize];
+            v.extend_from_slice(&[c.b(), c.g(), c.r()]);
+        }
+        v.resize(v.len() + (row - w * 3) as usize, 0);
+    }
+    let _ = std::fs::write(path, v);
+}
+
+fn main() -> eframe::Result {
+    let mut opts = eframe::NativeOptions::default();
+    opts.viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1360.0, 880.0])
+        .with_title("RustBook — offline Rust library");
+    // resume last page if we have one
+    let mut app_state = load_state();
+    let last = app_state.last_path.take();
+    eframe::run_native(
+        "RustBook",
+        opts,
+        Box::new(move |cc| {
+            let mut app = App::new(cc);
+            if let Ok(p) = std::env::var("RUSTBOOK_OPEN") {
+                app.open_path(PathBuf::from(p), "");
+            } else if let Some(p) = last {
+                if p.exists() {
+                    app.open_path(p, "");
+                }
+            }
+            if std::env::var_os("RUSTBOOK_AUTOPLAY").is_some() {
+                app.toggle_play();
+            }
+            let _ = &mut app_state;
+            Ok(Box::new(app))
+        }),
+    )
+}

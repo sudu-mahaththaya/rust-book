@@ -1,0 +1,20 @@
+[package]
+name = "rust-book"
+version = "1.0.0"
+edition = "2021"
+description = "Complete offline Rust library (books + rustdoc) with word-focus reading and human offline narration — native egui app styled like ytm-rs"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["rust", "offline-docs", "reading-app", "tts", "egui"]
+categories = ["gui"]
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "system_fonts", "wayland", "x11", "links"] }
+egui = "0.37.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

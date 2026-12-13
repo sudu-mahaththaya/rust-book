@@ -1,0 +1,6 @@
+#!/bin/sh
+# RustBook launcher — native Rust (egui) app, fully offline.
+DIR=$(dirname "$(readlink -f "$0")")
+BIN="$DIR/target/release/rust-book"
+[ -x "$BIN" ] || BIN=$(command -v rust-book-bin || echo "$BIN")
+exec "$BIN" "$@"

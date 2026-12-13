@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RustBook
+GenericName=Offline Rust Library & Focus Reader
+Comment=Complete offline Rust books and docs with word-focus reading and human narration
+Exec=@EXEC@
+Icon=rust-book
+Terminal=false
+Categories=Education;Utility;
+StartupWMClass=rust-book
+Keywords=rust;book;docs;offline;study;tts;

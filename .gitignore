@@ -1,0 +1,10 @@
+# cloned sources + built HTML are regenerable: ./build_library.py
+library/src-books/
+library/html/
+library/index.json
+library/texts.json
+__pycache__/
+target/
+tts/piper/
+tts/voice/
+tts/*.tar.gz

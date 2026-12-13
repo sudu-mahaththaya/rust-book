@@ -1,0 +1,35 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        run: |
+          PKG="rust-book-${GITHUB_REF_NAME}-linux-x86_64"
+          mkdir -p "$PKG/bin" "$PKG/share/rust-book" "$PKG/share/applications" "$PKG/share/icons/hicolor/scalable/apps"
+          cp target/release/rust-book "$PKG/bin/"
+          sed "s|@EXEC@|/usr/bin/rust-book|" packaging/rust-book.desktop > "$PKG/share/applications/rust-book.desktop"
+          cp assets/icon.svg "$PKG/share/icons/hicolor/scalable/apps/rust-book.svg"
+          cp install.sh uninstall.sh README.md LICENSE-MIT LICENSE-APACHE NOTICE.md "$PKG/"
+          cp -r scripts "$PKG/"
+          tar -czf "$PKG.tar.gz" "$PKG"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: rust-book-*.tar.gz
+          generate_release_notes: true
