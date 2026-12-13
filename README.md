@@ -87,7 +87,8 @@ karaoke-style. Your eyes stay on that word — it never leaves the focus line:
 | `A+` / `A−` | Text size |
 | `Ctrl+K` or `/` | Search (chapters + full text of all converted books)
 | `[` / `]` | Previous / next chapter |
-| `Space` (Home) | Resume last page | |
+| `Space` (Home) | Resume last page |
+| `F11` / ⛶ | Focus (zen) mode — fullscreen, text only | |
 | `Ctrl+D` / ☆ | Bookmark page |
 | `Esc` | Stop + undim |
 
@@ -101,6 +102,8 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 ## Features
 
 - 📚 **Complete & offline** — 23 books / 1,600+ chapters (TRPL, Rust by Example, Reference, Nomicon, Edition Guide, Embedded + rustup std/core/cargo docs linked live from your toolchain). No network after install.
+- 🧘 **Focus mode** — `F11` for true fullscreen: only the text, dimmed surroundings, narrower column. Progress (page + word) is saved continuously and on close.
+- 🔥 **Stay motivated** — daily 1,000-word goal with progress bar, day streaks, milestone cheers, and a 🎉 when you finish a chapter.
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
 - 🎧 **Human offline narration** — Piper neural voices (Ryan ⭐ / Lessac) read sentence-by-sentence, synced word-by-word to the lit word. Tiny, fast (several × real-time), fully on-device.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.

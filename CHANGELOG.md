@@ -4,6 +4,21 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.6] — 2026-12-13
+
+Focus (zen) mode, progress saving, and reading cheer.
+
+### Added
+- 🧘 **Focus mode** (`F11`, ⛶ button, or `RUSTBOOK_ZEN=1`): true fullscreen with
+  only the text — sidebar, top bar and player hidden, narrower column, surroundings
+  dimmed. `Esc`/`F11` exits and restores your previous dim setting. The preference
+  itself is remembered between sessions.
+- 💾 **Progress always saved**: per-page word + baked-in periodic saves, and now also
+  on window close.
+- 📖 **Reading cheer**: daily word goal (1,000) with progress bar, 🔥 day streak,
+  milestone toasts (100 → 2,000 words), and a 🎉 toast when you finish a chapter.
+  Words are counted as the lit word advances (play, arrows, scrolling).
+
 ## [1.0.5] — 2026-12-13
 
 Easy self-update + speed & polish.

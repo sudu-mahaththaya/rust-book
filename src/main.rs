@@ -9,7 +9,7 @@
 //!    of the screen — scrolling moves the word, never the other way round.
 //!  • Play/arrows pin the word to that line so your eyes never move.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 // ---- ytm-rs design tokens (src/theme.rs) ----
 const BG: Color32 = Color32::from_rgb(12, 10, 14);
 const SURFACE: Color32 = Color32::from_rgb(28, 24, 32);
-const MENU: Color32 = Color32::from_rgb(38, 34, 42);
 const TEXT: Color32 = Color32::from_rgb(242, 240, 245);
 const TEXT_DIM: Color32 = Color32::from_rgb(178, 172, 186);
 const TEXT_FAINT: Color32 = Color32::from_rgb(130, 124, 140);
@@ -81,6 +80,10 @@ struct State {
     #[serde(default)]
     positions: Vec<(PathBuf, usize)>,
     #[serde(default)]
+    zen: Option<bool>,
+    #[serde(default)]
+    word_log: Vec<(i64, u32)>,
+    #[serde(default)]
     bookmarks: Vec<Bookmark>,
     #[serde(default)]
     dark: Option<bool>,
@@ -96,6 +99,48 @@ struct State {
     voice_model: Option<String>,
 }
 
+
+
+const DAILY_GOAL: u32 = 1000;
+
+fn today_index() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_secs() / 86_400) as i64)
+        .unwrap_or(0)
+}
+fn log_add(log: &mut Vec<(i64, u32)>, day: i64, n: u32) {
+    if let Some(e) = log.iter_mut().find(|(d, _)| *d == day) {
+        e.1 = e.1.saturating_add(n);
+    } else {
+        log.push((day, n));
+    }
+    log.sort_by_key(|(d, _)| *d);
+    let excess = log.len().saturating_sub(60);
+    if excess > 0 { log.drain(0..excess); }
+}
+fn log_day(log: &[(i64, u32)], day: i64) -> u32 {
+    log.iter().find(|(d, _)| *d == day).map(|(_, n)| *n).unwrap_or(0)
+}
+fn streak_of(log: &[(i64, u32)], today: i64) -> i64 {
+    let mut day = if log_day(log, today) > 0 { today }
+        else if log_day(log, today - 1) > 0 { today - 1 }
+        else { return 0; };
+    let mut streak = 0;
+    while log_day(log, day) > 0 { streak += 1; day -= 1; }
+    streak
+}
+fn encouragement(today: u32) -> &'static str {
+    match today {
+        0 => "🎯 goal: 1,000 words — press Space & go!",
+        1..=99 => "🌱 every word counts",
+        100..=249 => "🚀 warming up!",
+        250..=499 => "💪 great momentum — keep going!",
+        500..=749 => "🔥 over halfway!",
+        750..=999 => "🏁 almost there!",
+        _ => "🏆 goal smashed — legend!",
+    }
+}
 
 /// Resolve a book root stored in index.json against the installed data root.
 /// - relative ("html/book") → `<data>/library/html/book`
@@ -618,6 +663,12 @@ struct App {
     ready_next: Option<ReadySent>,
     cur_sent: Option<SentPlay>,
     speech_driving: bool,
+    // focus (zen) mode + reading cheer stats
+    zen: bool,
+    prev_dim: Option<bool>,
+    saved_on_close: bool,
+    word_log: Vec<(i64, u32)>,
+    cheered_pages: HashSet<PathBuf>,
     // self-update + toasts + search cache
     upd: Upd,
     upd_rx: Option<mpsc::Receiver<UpdMsg>>,
@@ -785,6 +836,8 @@ impl App {
         let mut state = load_state();
         let dark = state.dark.unwrap_or(true);
         let saved_pos: HashMap<PathBuf, usize> = state.positions.iter().cloned().collect();
+        let zen0 = state.zen.unwrap_or(false) || std::env::var_os("RUSTBOOK_ZEN").is_some();
+        let word_log0 = state.word_log.clone();
         let app = App {
             root,
             index,
@@ -809,6 +862,11 @@ impl App {
             line_y: 0.0,
             prev_offset: -1.0,
             saved_pos,
+            zen: zen0,
+            prev_dim: None,
+            saved_on_close: false,
+            word_log: word_log0,
+            cheered_pages: HashSet::new(),
             frames: 0,
             shot_done: false,
             voice_on: false,
@@ -879,6 +937,8 @@ impl App {
         self.state.last_path = self.page.as_ref().map(|p| p.path.clone());
         self.state.last_title = self.page.as_ref().map(|p| p.title.clone());
         self.state.positions = self.saved_pos.iter().take(120).map(|(k, v)| (k.clone(), *v)).collect();
+        self.state.zen = Some(self.zen);
+        self.state.word_log = self.word_log.clone();
         save_state(&self.state);
     }
 
@@ -914,8 +974,19 @@ impl App {
         if page.words.is_empty() {
             return;
         }
-        self.focus = idx.min(page.words.len() - 1);
+        let new_focus = idx.min(page.words.len() - 1);
+        let old_focus = self.focus;
+        self.focus = new_focus;
         self.focus_block = page.words[self.focus].block;
+        if new_focus > old_focus {
+            let total = page.words.len();
+            let path = page.path.clone();
+            let delta = (new_focus - old_focus) as u32;
+            if delta <= 50 { self.count_words_read(delta); }
+            if new_focus == total - 1 && self.cheered_pages.insert(path) {
+                self.toast("🎉 Chapter complete! Press ] for the next chapter");
+            }
+        }
         if !self.speech_driving && self.cur_sent.is_some() {
             self.cancel_speech();
             if pin { self.pin_pending = true; }
@@ -1357,6 +1428,43 @@ impl App {
         }
     }
 
+
+    fn today_words(&self) -> u32 { log_day(&self.word_log, today_index()) }
+
+    fn count_words_read(&mut self, n: u32) {
+        let day = today_index();
+        let before = log_day(&self.word_log, day);
+        log_add(&mut self.word_log, day, n);
+        let after = log_day(&self.word_log, day);
+        let cheer = match (before, after) {
+            (b, a) if b < 100 && a >= 100 => Some("🌱 100 words today — momentum started!"),
+            (b, a) if b < 250 && a >= 250 => Some("🚀 250 words! Warming up nicely"),
+            (b, a) if b < 500 && a >= 500 => Some("💪 500 words — halfway to today's goal!"),
+            (b, a) if b < 750 && a >= 750 => Some("🔥 750 words — almost there!"),
+            (b, a) if b < DAILY_GOAL && a >= DAILY_GOAL => Some("🏆 Daily goal smashed! 1,000 words — you legend!"),
+            (b, a) if b < 1500 && a >= 1500 => Some("✨ 1,500 words! Unstoppable"),
+            (b, a) if b < 2000 && a >= 2000 => Some("👑 2,000 words today — reading royalty"),
+            _ => None,
+        };
+        if let Some(msg) = cheer { self.toast(msg); }
+    }
+
+    fn toggle_zen(&mut self, ctx: &egui::Context) {
+        if !self.zen {
+            self.prev_dim = Some(self.dim);
+            self.dim = true;
+            self.zen = true;
+            self.persist();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            self.toast("🧘 Focus mode — just the text. F11 or Esc to exit");
+        } else {
+            self.zen = false;
+            if let Some(d) = self.prev_dim.take() { self.dim = d; }
+            self.persist();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+    }
+
     fn texts(&mut self) -> &HashMap<String, HashMap<String, String>> {
         if self.texts.is_none() {
             self.texts = std::fs::read_to_string(self.root.join("library/texts.json"))
@@ -1401,9 +1509,11 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.set_max_width(780.0);
-                    ui.add_space(18.0);
-                    ui.label(RichText::new(meta_line).size(12.0).color(TEXT_FAINT));
+                    ui.set_max_width(if self.zen { 680.0 } else { 780.0 });
+                    ui.add_space(if self.zen { 30.0 } else { 18.0 });
+                    if !self.zen {
+                        ui.label(RichText::new(meta_line).size(12.0).color(TEXT_FAINT));
+                    }
                     ui.add_space(2.0);
                     let clip = ui.clip_rect();
                     line_y = clip.min.y + clip.height() * 0.38;
@@ -2045,6 +2155,20 @@ impl App {
                         Upd::Downloading => { ui.add_space(6.0); ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new("Downloading update…").size(12.0).color(TEXT_FAINT)); }); }
                         _ => {}
                     }
+                    ui.add_space(4.0);
+                    {
+                        let today = self.today_words();
+                        let streak = streak_of(&self.word_log, today_index());
+                        let frac = (today as f32 / DAILY_GOAL as f32).min(1.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.set_max_width(avail_w);
+                            let flame = if streak > 0 { format!("🔥 {streak}-day streak") } else { "🔥 Read today to start a streak".to_string() };
+                            ui.label(RichText::new(flame).size(13.0).color(TEXT_DIM));
+                            ui.label(RichText::new(format!("📖 {today} / {DAILY_GOAL} words today")).size(13.0).color(TEXT_DIM));
+                            ui.add(egui::ProgressBar::new(frac).desired_width(150.0).text(format!("{:.0}%", frac * 100.0)));
+                            ui.label(RichText::new(encouragement(today)).size(13.0).color(RED_SOFT));
+                        });
+                    }
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.set_max_width(avail_w);
@@ -2145,7 +2269,7 @@ impl App {
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
         let editing = ctx.memory(|m| m.focused().is_some());
-        let (space, left, right, up, down, f, plus, minus, esc, kmax, dkey, slash, open_b, close_b) =
+        let (space, left, right, up, down, f, plus, minus, esc, kmax, dkey, slash, open_b, close_b, f11) =
             ctx.input(|i| {
                 (
                     i.key_pressed(Key::Space),
@@ -2162,6 +2286,7 @@ impl App {
                     i.key_pressed(Key::Slash),
                     i.key_pressed(Key::OpenBracket),
                     i.key_pressed(Key::CloseBracket),
+                    i.key_pressed(Key::F11),
                 )
             });
         if kmax {
@@ -2206,8 +2331,14 @@ impl App {
             self.dim = !self.dim;
         }
         if i_key_v(&ctx) { self.toggle_voice(); }
+        if f11 {
+            self.toggle_zen(ctx);
+            return;
+        }
         if esc {
-            if self.playing {
+            if self.zen {
+                self.toggle_zen(ctx);
+            } else if self.playing {
                 self.toggle_play();
             } else if self.dim {
                 self.dim = false;
@@ -2254,6 +2385,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames += 1;
+        if !self.saved_on_close && ctx.input(|i| i.viewport().close_requested()) {
+            self.persist();
+            self.saved_on_close = true;
+        }
         if !self.shot_done && std::env::var_os("RUSTBOOK_SCREENSHOT").is_some() {
             ctx.request_repaint();
         }
@@ -2283,6 +2418,7 @@ impl eframe::App for App {
         };
         let mut upd_click = false;
         // top bar (ytm-rs style: slim, centred search, pill controls)
+        if !self.zen {
         egui::Panel::top("topbar")
             .frame(Frame::new().fill(glass_fill(self.dark, 215)).inner_margin(egui::Margin::symmetric(10, 6)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(70) }))
             .show(ui, |ui| {
@@ -2317,6 +2453,10 @@ impl eframe::App for App {
                                 if ui.button(RichText::new(&chip_label).size(14.0)).on_hover_text(chip_tip.clone()).clicked() { upd_click = true; }
                             }
                         }
+                        if ui.button(RichText::new("⛶").size(15.0)).on_hover_text("Focus mode — fullscreen, text only (F11)").clicked() {
+                            let c = ui.ctx().clone();
+                            self.toggle_zen(&c);
+                        }
                         let theme = if self.dark { "☀" } else { "☾" };
                         if ui.button(RichText::new(theme).size(15.0)).on_hover_text("Light / dark").clicked() {
                             self.dark = !self.dark;
@@ -2345,6 +2485,7 @@ impl eframe::App for App {
                 });
             });
 
+        }
         if upd_click { self.on_update_chip(); }
 
         // toast (auto-dismissing pill above the player bar)
@@ -2367,7 +2508,7 @@ impl eframe::App for App {
                 });
         }
 
-        if self.show_sidebar {
+        if self.show_sidebar && !self.zen {
             egui::Panel::left("sidebar")
                 .resizable(false)
                 .exact_size(300.0)
@@ -2375,7 +2516,7 @@ impl eframe::App for App {
                 .show(ui, |ui| self.sidebar(ui));
         }
 
-        if matches!(self.screen, Screen::Reader) {
+        if matches!(self.screen, Screen::Reader) && !self.zen {
             egui::Panel::bottom("player")
                 .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
                 .show(ui, |ui| self.player_bar(ui));
@@ -2532,6 +2673,21 @@ mod tests {
         let urls = json_strings_after(s, "browser_download_url");
         assert_eq!(urls.len(), 2);
         assert!(urls[1].contains("linux-x86_64"));
+    }
+
+    #[test]
+    fn word_log_and_streak() {
+        let mut log: Vec<(i64, u32)> = Vec::new();
+        log_add(&mut log, 100, 40);
+        log_add(&mut log, 100, 60);
+        assert_eq!(log_day(&log, 100), 100);
+        log_add(&mut log, 101, 10);
+        log_add(&mut log, 103, 5);
+        assert_eq!(streak_of(&log, 103), 1);
+        assert_eq!(streak_of(&log, 102), 2);
+        assert_eq!(streak_of(&log, 105), 0);
+        for d in 200..300 { log_add(&mut log, d, 1); }
+        assert!(log.len() <= 60);
     }
 
     #[test]
