@@ -4,6 +4,23 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.11] — 2026-12-13
+
+Just two voices, the best of each — simpler and lighter.
+
+### Changed
+- 🎧 **Two narrators only**: Ryan ♂ (top male ⭐) and Lily ♀ (top female).
+  Lessac and Mika models removed — downloads drop by 136 MB (voices are
+  now 225 MB) and the picker is a simple two-way choice
+- ▶ First run now starts with narration on (Ryan): press play and hear
+  the book immediately; toggle Voice off any time (remembered)
+- Voice synthesis fallbacks chain Ryan ↔ Lily so a crash in one model
+  can never stall reading
+
+### Removed
+- Lessac ♀ and Mika 🌸 voice models (existing installs: delete their
+  files from the data dir to reclaim 136 MB; the picker ignores them anyway)
+
 ## [1.0.10] — 2026-12-13
 
 A cute girl voice joins the narrators.

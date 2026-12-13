@@ -51,7 +51,7 @@ cd rust-book
 rust-book                  # run it (also in your app menu as “RustBook”)
 ```
 
-`--with-data` is a one-time ~300 MB download (Piper voices + book sources),
+`--with-data` is a one-time download (two AI voices, 225 MB, + book sources),
 then everything runs **fully offline**. Without `--with-data` the installer
 still installs the app for any data already present. Options: `PREFIX=/usr/local
 ./install.sh`, `./install.sh --no-build`, remove with `./uninstall.sh [--purge-data]`.
@@ -108,7 +108,7 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 - 🎵 **Calm background music** — a soft generated ambient pad loop that pauses under narration, on/off in the top bar
 - 🌿 **Breath breaks** — a real pause before each new paragraph and a gentle eyes-rest reminder every 12 minutes
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
-- 🎧 **Human-like AI narration** — tiny on-device neural voice models (Ryan ♂ warm / Lily ♀ clear / Mika 🌸 cute girl, plus fast Lessac ♀) read sentence-by-sentence, synced word-by-word to the lit word. No cloud, no robotic TTS — several × real-time on CPU.
+- 🎧 **Human-like AI narration** — two tiny on-device neural voices — Ryan ♂ warm male ⭐ and Lily ♀ clear female — read sentence-by-sentence, synced word-by-word to the lit word. No cloud, no robotic TTS — several × real-time on CPU.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.
 - 🪟 **Glass UI** — translucent panels over a slow-drifting *liquid* background (crimson/violet/ember blobs on 20–40s cycles, alpha-capped so the text column stays calm; 🌊 toggles it), ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
 
@@ -168,8 +168,8 @@ containing `library/` and `tts/`).
 ```
 src/main.rs          the whole app (Rust): UI, HTML parser, focus engine, on-device AI voice worker (Piper VITS models)
 tts/                 bundled offline Piper binary + voices (gitignored):
-                       en_US-ryan-high ⭐ default — warmest, most human Piper voice (~120 MB, still 6× faster than real-time)
-                       en_US-lessac-medium — lighter/faster fallback (auto-used if a voice ever fails on a word)
+                       en_US-ryan-high ⭐ default male — warmest, most human (~120 MB)
+                       en_US-ljspeech-high — Lily, top female voice (~110 MB); the two narrators auto-fall-back to each other
 Cargo.toml           eframe/egui 0.37 + serde — same stack family as ytm-rs
 build_library.py     mdbook build + index.json/texts.json generation
 app/focus.js|css     optional: same focus reader injected into HTML for browser use

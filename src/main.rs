@@ -545,23 +545,21 @@ fn wav_duration(path: &Path) -> f32 {
 }
 fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, PathBuf)>, Arc<Mutex<mpsc::Receiver<(u64, PathBuf, f32)>>>)> {
     let piper = root.join("tts/piper/piper");
-    let fallback = root.join("tts/voice/en_US-lessac-medium.onnx");
+    let fallbacks = [
+        root.join("tts/voice/en_US-ljspeech-high.onnx"),
+        root.join("tts/voice/en_US-ryan-high.onnx"),
+    ];
     if !piper.is_file() { return None; }
     let (tx_in, rx_in) = mpsc::channel::<(u64, String, f32, PathBuf)>();
     let (tx_out, rx_out) = mpsc::channel::<(u64, PathBuf, f32)>();
     std::thread::spawn(move || {
         let synth = |model: &Path, text: &str, scale: f32, wav: &Path| -> bool {
             let scale_s = format!("{scale:.2}");
-            let mut cmd = Command::new(&piper);
-            cmd.args(["--model"]).arg(model)
+            let spawned = Command::new(&piper)
+                .args(["--model"]).arg(model)
                 .args(["--length-scale"]).arg(&scale_s)
                 .args(["--sentence-silence"]).arg("0.35")
-                .args(["--output-file"]).arg(wav);
-            // multi-speaker LibriTTS model: speaker 100 is Mika, our bright cute-girl voice
-            if model.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.contains("libritts_r")) {
-                cmd.args(["--speaker"]).arg("100");
-            }
-            let spawned = cmd
+                .args(["--output-file"]).arg(wav)
                 .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
                 .spawn();
             match spawned {
@@ -574,10 +572,12 @@ fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, Pa
         };
         while let Ok((id, text, scale, model)) = rx_in.recv() {
             let wav = std::env::temp_dir().join(format!("rustbook-tts-{id}.wav"));
+            // chosen voice first, then the other top voice — never stall on a crash
             let mut ok = synth(&model, &text, scale, &wav);
-            if !ok && model != fallback && fallback.is_file() {
-                // some voices crash the bundled piper on certain phonemes: never stall, fall back
-                ok = synth(&fallback, &text, scale, &wav);
+            if !ok {
+                for fb in &fallbacks {
+                    if fb != &model && fb.is_file() && synth(fb, &text, scale, &wav) { ok = true; break; }
+                }
             }
             if ok {
                 let dur = wav_duration(&wav);
@@ -1035,7 +1035,12 @@ impl App {
                     }
                 }
             }
-            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("ljspeech") { 1 } else if s.contains("libritts_r") { 2 } else if s.contains("lessac") { 3 } else { 4 };
+            // exactly two narrators: the top male and the top female voice
+            let top = ["en_US-ryan-high", "en_US-ljspeech-high"];
+            if found.iter().any(|(s, _, _)| top.contains(&s.as_str())) {
+                found.retain(|(s, _, _)| top.contains(&s.as_str()));
+            }
+            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("ljspeech") { 1 } else { 2 };
             found.sort_by_key(|(s, _, _)| rank(s));
             app.voices = found;
             let want = app.state.voice_model.clone();
@@ -1044,13 +1049,13 @@ impl App {
                 .unwrap_or(0);
         }
         if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
-            eprintln!("[tts] root={:?} piper={} voice={} state_voice={:?}", app.root, app.root.join("tts/piper/piper").is_file(), app.root.join("tts/voice/en_US-lessac-medium.onnx").is_file(), app.state.voice);
+            eprintln!("[tts] root={:?} piper={} voices={:?} state_voice={:?}", app.root, app.root.join("tts/piper/piper").is_file(), app.voices.iter().map(|v| v.0.clone()).collect::<Vec<_>>(), app.state.voice);
         }
         if let Some((tx, rx)) = spawn_tts_worker(app.root.clone()) {
             app.tts_available = true;
             app.tts_tx = Some(tx);
             app.tts_rx = Some(rx);
-            app.voice_on = app.state.voice.unwrap_or(false);
+            app.voice_on = app.state.voice.unwrap_or(app.state.last_path.is_none());
         }
         app
     }
@@ -1183,7 +1188,7 @@ impl App {
         let id = self.tts_seq;
         let scale = (190.0 / self.wpm.max(40.0)).clamp(0.6, 1.7);
         let model = self.voices.get(self.voice_idx).map(|v| v.2.clone())
-            .unwrap_or_else(|| self.root.join("tts/voice/en_US-lessac-medium.onnx"));
+            .unwrap_or_else(|| self.root.join("tts/voice/en_US-ryan-high.onnx"));
         let _ = tx.send((id, text, scale, model));
         Some((id, start, end))
     }
@@ -2004,12 +2009,12 @@ impl App {
                         let cur_label = self.voices[self.voice_idx].1.split('·').next().unwrap_or("Voice").trim().to_string();
                         let mut chosen: Option<usize> = None;
                         ui.menu_button(RichText::new(format!("{cur_label} ▾")).size(13.0), |ui| {
-                            ui.label(RichText::new("On-device AI voices — tiny neural models: Ryan ♂ · Lily ♀ · Mika 🌸 cute girl, fully offline").size(12.0).color(TEXT_FAINT));
+                            ui.label(RichText::new("AI narrator — pick a voice (tiny local models, fully offline)").size(12.0).color(TEXT_FAINT));
                             for (i, (_, label, _)) in self.voices.iter().enumerate() {
                                 let mark = if i == self.voice_idx { "● " } else { "○ " };
                                 if ui.button(RichText::new(format!("{mark}{label}")).size(13.0)).clicked() { chosen = Some(i); }
                             }
-                        }).response.on_hover_text("Choose AI narrator voice (tiny local neural models — Ryan ♂ / Lily ♀ / Mika 🌸 cute girl, no cloud, no robotic TTS)");
+                        }).response.on_hover_text("Choose narrator: Ryan ♂ warm male or Lily ♀ clear female (tiny on-device AI models)");
                         if let Some(i) = chosen { self.set_voice(i); }
                     }
                     let v_enabled = self.tts_available;
@@ -2072,12 +2077,8 @@ impl App {
 
 fn i_key_v(ctx: &egui::Context) -> bool { ctx.input(|i| i.key_pressed(Key::V)) }
 fn voice_label(stem: &str) -> String {
-    if stem.contains("ryan") { "Ryan · male · warm, most human ⭐".into() }
-    else if stem.contains("ljspeech") { "Lily · female · clear & human".into() }
-    else if stem.contains("libritts_r") { "Mika · cute girl · bright & sweet 🌸".into() }
-    else if stem.contains("lessac") { "Lessac · female · fast & light".into() }
-    else if stem.contains("amy") { "Amy · female · clear".into() }
-    else if stem.contains("alan") { "Alan · male · British".into() }
+    if stem.contains("ryan") { "Ryan · male ⭐".into() }
+    else if stem.contains("ljspeech") { "Lily · female".into() }
     else { stem.trim_start_matches("en_US-").trim_start_matches("en_GB-").replace('-', " · ").into() }
 }
 fn glyph_rects_of(galley: &egui::Galley, origin: egui::Pos2) -> Vec<Rect> {
