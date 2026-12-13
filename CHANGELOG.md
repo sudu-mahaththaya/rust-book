@@ -4,6 +4,19 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.7] — 2026-12-13
+
+Living liquid background — magic, but never in the way of reading.
+
+### Added
+- 🌊 **Liquid glass background**: three deep-toned blobs (crimson, violet, ember)
+  drift on slow 20–40s cycles behind the glass panels, with a subtle per-ring
+  shimmer — the app feels alive, like a video backdrop
+- Readability is protected by design: alphas are capped low, blobs hug the
+  corners/edges, and the center text column always sits on near-flat background;
+  in focus (zen) mode the effect dims to 55%
+- 🌊 top-bar toggle (persisted; `RUSTBOOK_LIQUID=0` disables) for a fully static UI
+
 ## [1.0.6] — 2026-12-13
 
 Focus (zen) mode, progress saving, and reading cheer.

@@ -84,6 +84,8 @@ struct State {
     #[serde(default)]
     word_log: Vec<(i64, u32)>,
     #[serde(default)]
+    liquid: Option<bool>,
+    #[serde(default)]
     bookmarks: Vec<Bookmark>,
     #[serde(default)]
     dark: Option<bool>,
@@ -669,6 +671,7 @@ struct App {
     saved_on_close: bool,
     word_log: Vec<(i64, u32)>,
     cheered_pages: HashSet<PathBuf>,
+    liquid: bool,
     // self-update + toasts + search cache
     upd: Upd,
     upd_rx: Option<mpsc::Receiver<UpdMsg>>,
@@ -838,6 +841,7 @@ impl App {
         let saved_pos: HashMap<PathBuf, usize> = state.positions.iter().cloned().collect();
         let zen0 = state.zen.unwrap_or(false) || std::env::var_os("RUSTBOOK_ZEN").is_some();
         let word_log0 = state.word_log.clone();
+        let liquid0 = state.liquid.unwrap_or(true) && std::env::var("RUSTBOOK_LIQUID").map(|v| v != "0").unwrap_or(true);
         let app = App {
             root,
             index,
@@ -867,6 +871,7 @@ impl App {
             saved_on_close: false,
             word_log: word_log0,
             cheered_pages: HashSet::new(),
+            liquid: liquid0,
             frames: 0,
             shot_done: false,
             voice_on: false,
@@ -939,6 +944,7 @@ impl App {
         self.state.positions = self.saved_pos.iter().take(120).map(|(k, v)| (k.clone(), *v)).collect();
         self.state.zen = Some(self.zen);
         self.state.word_log = self.word_log.clone();
+        self.state.liquid = Some(self.liquid);
         save_state(&self.state);
     }
 
@@ -1753,6 +1759,8 @@ impl App {
             .fill(glass_fill(self.dark, 205)).shadow(egui::epaint::Shadow { offset: [0, -6], blur: 24, spread: 0, color: Color32::from_black_alpha(90) })
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
+                let tnow = ui.ctx().input(|i| i.time);
+                glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.8);
                 ui.set_width(ui.available_width());
                 // progress hairline (click to seek)
                 let words_total = self.page.as_ref().map(|p| p.words.len()).unwrap_or(0);
@@ -1911,17 +1919,38 @@ fn selfocus_at_line(rects: &[Rect], line_y: f32) -> Option<usize> {
 }
 
 /// Soft coloured glow blobs behind the glass panels (concentric alpha rings).
-fn glass_glow(painter: &egui::Painter, rect: Rect) {
-    let blobs: [(egui::Pos2, f32, Color32); 2] = [
-        (egui::pos2(rect.max.x - 40.0, rect.min.y - 20.0), 260.0, RED),
-        (egui::pos2(rect.min.x + 30.0, rect.max.y + 20.0), 300.0, Color32::from_rgb(96, 64, 190)),
+fn glass_glow(painter: &egui::Painter, rect: Rect, time: f64, dark: bool, animate: bool, gain: f32) {
+    // Slow-drifting liquid blobs. Motion is deliberately glacial (20-40s cycles)
+    // and alphas are capped low, especially away from the corners, so the text
+    // column in the middle always sits on near-flat background: magic, not noise.
+    let tt = if animate { time } else { 0.0 };
+    let t = tt as f32;
+    let peak = (if dark { 0.050 } else { 0.026 }) * gain;
+    let blobs: [(egui::Pos2, f32, Color32, f32); 3] = [
+        (
+            egui::pos2(rect.max.x - 40.0 + (t * 0.13).sin() * 70.0, rect.min.y - 20.0 + (t * 0.09).cos() * 46.0),
+            285.0 + (t * 0.05).sin() * 32.0,
+            RED, 1.0,
+        ),
+        (
+            egui::pos2(rect.min.x + 30.0 + (t * 0.10 + 1.7).cos() * 58.0, rect.max.y + 20.0 + (t * 0.07 + 0.6).sin() * 44.0),
+            325.0 + (t * 0.04 + 2.0).cos() * 38.0,
+            Color32::from_rgb(96, 64, 190), 1.0,
+        ),
+        (
+            egui::pos2(rect.center().x + (t * 0.06 + 3.1).sin() * 140.0, rect.min.y - 70.0),
+            250.0 + (t * 0.045 + 1.0).sin() * 28.0,
+            Color32::from_rgb(255, 122, 61), 0.55,
+        ),
     ];
-    for (c, r, col) in blobs {
-        let steps = 14;
+    let steps = 18;
+    for (c, r, col, w) in blobs {
         for i in (0..steps).rev() {
-            let f = 1.0 - (i as f32) * (1.0 / steps as f32) * 0.92;
-            let fade = ((steps - i) as f32 / steps as f32).powi(2);
-            painter.circle_filled(c, r * f, col.gamma_multiply(0.045 * fade));
+            let f = 1.0 - (i as f32) * (1.0 / steps as f32) * 0.94;
+            let fade = ((steps - i) as f32 / steps as f32).powf(2.2);
+            // tiny per-ring shimmer so the edge feels liquid rather than stepped
+            let shimmer = egui::vec2((t * 0.21 + i as f32 * 0.55).sin() * 3.0, (t * 0.17 + i as f32 * 0.4).cos() * 3.0);
+            painter.circle_filled(c + shimmer, r * f, col.gamma_multiply(peak * w * fade));
         }
     }
 }
@@ -1952,6 +1981,8 @@ fn apply_visuals(ctx: &egui::Context, dark: bool) {
 
 impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let tnow = ui.ctx().input(|i| i.time);
+        glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.55);
         let q = self.query.trim().to_lowercase();
         egui::ScrollArea::vertical().id_salt("side").auto_shrink([false, false]).show(ui, |ui| {
             // brand block
@@ -2403,6 +2434,9 @@ impl eframe::App for App {
             }
         }
         self.handle_keys(&ctx);
+        if self.liquid {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
         self.poll_updates();
         self.update_speech();
         if self.playing && self.voice_on { ctx.request_repaint_after(Duration::from_millis(30)); }
@@ -2451,6 +2485,17 @@ impl eframe::App for App {
                             }
                             UpdChip::Check => {
                                 if ui.button(RichText::new(&chip_label).size(14.0)).on_hover_text(chip_tip.clone()).clicked() { upd_click = true; }
+                            }
+                        }
+                        {
+let lb = if self.liquid {
+                                egui::Button::new(RichText::new("\u{1f30a}").size(14.0).color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
+                            } else {
+                                egui::Button::new(RichText::new("\u{1f30a}").size(14.0)).corner_radius(CornerRadius::same(255))
+                            };
+                            if ui.add(lb).on_hover_text("Living liquid background on/off").clicked() {
+                                self.liquid = !self.liquid;
+                                self.persist();
                             }
                         }
                         if ui.button(RichText::new("⛶").size(15.0)).on_hover_text("Focus mode — fullscreen, text only (F11)").clicked() {
@@ -2525,7 +2570,8 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
             .show(ui, |ui| {
-                glass_glow(ui.painter(), ui.max_rect());
+                let tnow = ui.ctx().input(|i| i.time);
+                glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, if self.zen { 0.55 } else { 1.0 });
                 match self.screen {
                     Screen::Home => self.home(ui),
                     Screen::Reader => self.reader(ui),

@@ -107,7 +107,7 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
 - 🎧 **Human offline narration** — Piper neural voices (Ryan ⭐ / Lessac) read sentence-by-sentence, synced word-by-word to the lit word. Tiny, fast (several × real-time), fully on-device.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.
-- 🪟 **Glass UI** — translucent panels, ambient glow, ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
+- 🪟 **Glass UI** — translucent panels over a slow-drifting *liquid* background (crimson/violet/ember blobs on 20–40s cycles, alpha-capped so the text column stays calm; 🌊 toggles it), ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
 
 Command line:
 
