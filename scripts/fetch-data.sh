@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch everything the app needs at runtime — into DATA_DIR (default: repo root).
-#   • On-device AI voice models (tiny neural nets): Ryan ♂ high, Lily ♀ high, Lessac ♀ medium — offline after this
+#   • On-device AI voice models (tiny neural nets): Ryan ♂ high, Lily ♀ high, Mika 🌸 cute girl (LibriTTS speaker 100), Lessac ♀ medium — offline after this
 #   • The 6 mdBook sources, built into library/html with the search index
 # Works from a repo checkout (in-place) AND from an installed/curl layout:
 # if DATA_DIR has no build_library.py, a shallow clone is used as a build
@@ -34,6 +34,7 @@ build_in() { # $1 = workspace dir containing build_library.py
   dl_voice en_US-ryan-high    en_US/ryan/high
   dl_voice en_US-lessac-medium en_US/lessac/medium
   dl_voice en_US-ljspeech-high en_US/ljspeech/high
+  dl_voice en_US-libritts_r-medium en_US/libritts_r/medium   # Mika 🌸 cute girl (speaker 100)
   echo "==> Book sources (shallow clones)"
   for spec in \
     "book https://github.com/rust-lang/book" \

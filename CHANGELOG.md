@@ -4,6 +4,17 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10] — 2026-12-13
+
+A cute girl voice joins the narrators.
+
+### Added
+- 🌸 **Mika · cute girl · bright & sweet** — a young, bright female AI voice
+  (LibriTTS speaker 100, the highest-pitched of 904 speakers we measured)
+  alongside Ryan ♂ and Lily ♀. Still a tiny on-device neural model,
+  fully offline. (The even cutesier Amy/HFC models crash the bundled
+  Piper binary's phonemizer, so Mika is the brightest voice that runs natively.)
+
 ## [1.0.9] — 2026-12-13
 
 Polished player bar and human-like AI voices, male & female.

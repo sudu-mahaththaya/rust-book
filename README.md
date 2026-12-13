@@ -93,7 +93,7 @@ karaoke-style. Your eyes stay on that word — it never leaves the focus line:
 | `Esc` | Stop + undim |
 
 Bottom bar: ⏮ ◀ **▶** ▶ ⏭ transport, clickable progress hairline, WPM slider
-(also sets voice speed), voice picker (Ryan ♂ / Lily ♀ AI voices), Voice toggle, ◎ focus, A−/A+. Position per page, WPM, font, theme and bookmarks persist in
+(also sets voice speed), voice picker (Ryan ♂ / Lily ♀ / Mika 🌸 AI voices), Voice toggle, ◎ focus, A−/A+. Position per page, WPM, font, theme and bookmarks persist in
 `~/.config/rust-book/state.json`; reopening resumes your last page and word.
 
 Home screen is a ytm-style card grid of all 23 books; the sidebar is the full
@@ -108,7 +108,7 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 - 🎵 **Calm background music** — a soft generated ambient pad loop that pauses under narration, on/off in the top bar
 - 🌿 **Breath breaks** — a real pause before each new paragraph and a gentle eyes-rest reminder every 12 minutes
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
-- 🎧 **Human-like AI narration** — tiny on-device neural voice models (Ryan ♂ warm / Lily ♀ clear, plus fast Lessac ♀) read sentence-by-sentence, synced word-by-word to the lit word. No cloud, no robotic TTS — several × real-time on CPU.
+- 🎧 **Human-like AI narration** — tiny on-device neural voice models (Ryan ♂ warm / Lily ♀ clear / Mika 🌸 cute girl, plus fast Lessac ♀) read sentence-by-sentence, synced word-by-word to the lit word. No cloud, no robotic TTS — several × real-time on CPU.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.
 - 🪟 **Glass UI** — translucent panels over a slow-drifting *liquid* background (crimson/violet/ember blobs on 20–40s cycles, alpha-capped so the text column stays calm; 🌊 toggles it), ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
 

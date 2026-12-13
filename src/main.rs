@@ -552,11 +552,16 @@ fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, Pa
     std::thread::spawn(move || {
         let synth = |model: &Path, text: &str, scale: f32, wav: &Path| -> bool {
             let scale_s = format!("{scale:.2}");
-            let spawned = Command::new(&piper)
-                .args(["--model"]).arg(model)
+            let mut cmd = Command::new(&piper);
+            cmd.args(["--model"]).arg(model)
                 .args(["--length-scale"]).arg(&scale_s)
                 .args(["--sentence-silence"]).arg("0.35")
-                .args(["--output-file"]).arg(wav)
+                .args(["--output-file"]).arg(wav);
+            // multi-speaker LibriTTS model: speaker 100 is Mika, our bright cute-girl voice
+            if model.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.contains("libritts_r")) {
+                cmd.args(["--speaker"]).arg("100");
+            }
+            let spawned = cmd
                 .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
                 .spawn();
             match spawned {
@@ -1030,7 +1035,7 @@ impl App {
                     }
                 }
             }
-            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("ljspeech") { 1 } else if s.contains("lessac") { 2 } else { 3 };
+            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("ljspeech") { 1 } else if s.contains("libritts_r") { 2 } else if s.contains("lessac") { 3 } else { 4 };
             found.sort_by_key(|(s, _, _)| rank(s));
             app.voices = found;
             let want = app.state.voice_model.clone();
@@ -1999,12 +2004,12 @@ impl App {
                         let cur_label = self.voices[self.voice_idx].1.split('·').next().unwrap_or("Voice").trim().to_string();
                         let mut chosen: Option<usize> = None;
                         ui.menu_button(RichText::new(format!("{cur_label} ▾")).size(13.0), |ui| {
-                            ui.label(RichText::new("On-device AI voices — tiny neural models, male & female, fully offline").size(12.0).color(TEXT_FAINT));
+                            ui.label(RichText::new("On-device AI voices — tiny neural models: Ryan ♂ · Lily ♀ · Mika 🌸 cute girl, fully offline").size(12.0).color(TEXT_FAINT));
                             for (i, (_, label, _)) in self.voices.iter().enumerate() {
                                 let mark = if i == self.voice_idx { "● " } else { "○ " };
                                 if ui.button(RichText::new(format!("{mark}{label}")).size(13.0)).clicked() { chosen = Some(i); }
                             }
-                        }).response.on_hover_text("Choose AI narrator voice (tiny local neural models — Ryan ♂ / Lily ♀, no cloud, no robotic TTS)");
+                        }).response.on_hover_text("Choose AI narrator voice (tiny local neural models — Ryan ♂ / Lily ♀ / Mika 🌸 cute girl, no cloud, no robotic TTS)");
                         if let Some(i) = chosen { self.set_voice(i); }
                     }
                     let v_enabled = self.tts_available;
@@ -2069,6 +2074,7 @@ fn i_key_v(ctx: &egui::Context) -> bool { ctx.input(|i| i.key_pressed(Key::V)) }
 fn voice_label(stem: &str) -> String {
     if stem.contains("ryan") { "Ryan · male · warm, most human ⭐".into() }
     else if stem.contains("ljspeech") { "Lily · female · clear & human".into() }
+    else if stem.contains("libritts_r") { "Mika · cute girl · bright & sweet 🌸".into() }
     else if stem.contains("lessac") { "Lessac · female · fast & light".into() }
     else if stem.contains("amy") { "Amy · female · clear".into() }
     else if stem.contains("alan") { "Alan · male · British".into() }
