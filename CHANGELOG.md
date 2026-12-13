@@ -4,6 +4,22 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.12] — 2026-12-13
+
+Speed pass: verified with benchmarks, the reader is now much cheaper per frame.
+
+### Changed
+- ⚡ **Reader virtualization**: only paragraphs near the screen build their
+  text layout; off-screen blocks reuse exact cached heights. Benchmark
+  (whole-Rust-Book page, 4,726 blocks / 196,615 words): ~9.1 ms → ~0.7 ms
+  of layout work per frame; opening that page went 913 ms → 650 ms
+- 🔎 **Search**: the lowercased corpus is built once (was re-lowercasing
+  3.7 MB and cloning the whole text map on every search)
+- 💾 State saving skips identical writes; the liquid background stops
+  repainting while the window is unfocused (less battery)
+- Chapter opening is ~40 ms even for the entire book in one page
+  (visible with `RUSTBOOK_DEBUG=1`)
+
 ## [1.0.11] — 2026-12-13
 
 Just two voices, the best of each — simpler and lighter.

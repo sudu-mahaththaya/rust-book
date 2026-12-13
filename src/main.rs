@@ -172,14 +172,6 @@ fn load_state() -> State {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
-fn save_state(s: &State) {
-    let p = state_path();
-    if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let _ = std::fs::write(p, serde_json::to_string_pretty(s).unwrap_or_default());
-}
-
 // ---------------------------------------------------------------- HTML -> blocks
 #[derive(Clone, Copy, PartialEq)]
 enum SegStyle {
@@ -612,6 +604,10 @@ struct App {
     state: State,
     // per-frame geometry (screen coords), rebuilt while rendering the reader
     word_rects: Vec<Rect>,
+    block_heights: HashMap<usize, f32>,
+    height_key: (u32, u32, bool),
+    search_lower: Option<HashMap<String, String>>,
+    last_state_json: Option<String>,
     line_y: f32,
     prev_offset: f32,
     saved_pos: HashMap<PathBuf, usize>,
@@ -981,6 +977,10 @@ impl App {
             bookmarks: std::mem::take(&mut state.bookmarks),
             state,
             word_rects: Vec::new(),
+            block_heights: HashMap::new(),
+            height_key: (0, 0, false),
+            search_lower: None,
+            last_state_json: None,
             line_y: 0.0,
             prev_offset: -1.0,
             saved_pos,
@@ -1074,10 +1074,16 @@ impl App {
         self.state.music = Some(self.music_on);
         self.state.sfx = Some(self.sfx_on);
         self.state.liquid = Some(self.liquid);
-        save_state(&self.state);
+        let json = serde_json::to_string_pretty(&self.state).unwrap_or_default();
+        if self.last_state_json.as_deref() == Some(json.as_str()) { return; }
+        self.last_state_json = Some(json.clone());
+        let path = state_path();
+        if let Some(d) = path.parent() { let _ = std::fs::create_dir_all(d); }
+        let _ = std::fs::write(path, json);
     }
 
     fn open_path(&mut self, path: PathBuf, title_hint: &str) {
+        let open_t0 = Instant::now();
         let Ok(html) = std::fs::read_to_string(&path) else {
             eprintln!("[rustbook] cannot open {path:?}");
             return;
@@ -1090,10 +1096,11 @@ impl App {
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| title_hint.to_string());
         let blocks = parse_html(&html);
-        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
-            eprintln!("OPEN {path:?} blocks={} first={:?}", blocks.len(), blocks.first().map(|b| b.segs.iter().map(|s| s.text.clone()).collect::<Vec<_>>().join(" ")));
-        }
         let words = build_words(&blocks);
+        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+            eprintln!("OPEN {path:?} blocks={} words={} in {:?}", blocks.len(), words.len(), open_t0.elapsed());
+        }
+        self.block_heights.clear();
         self.focus = self.saved_pos.get(&path).copied().unwrap_or(0).min(words.len().saturating_sub(1));
         self.focus_block = words.get(self.focus).map(|w| w.block).unwrap_or(0);
         self.page = Some(Page { path, title, blocks, words });
@@ -1670,6 +1677,11 @@ impl App {
         let font = self.font;
         let dim_on = self.dim;
         let wrap_w = ui.available_width().min(780.0);
+        let hkey = (font.to_bits(), wrap_w.to_bits(), self.zen);
+        if self.height_key != hkey {
+            self.block_heights.clear();
+            self.height_key = hkey;
+        }
         let mut word_rects: Vec<Rect> = Vec::with_capacity(page.words.len());
         let pointer: Option<egui::Pos2> = ui.input(|i| i.pointer.hover_pos());
         let mut click_pos: Option<egui::Pos2> = None;
@@ -1732,6 +1744,19 @@ impl App {
                             BlockKind::Code => (font * 0.82, 12.0),
                             _ => (font, 6.0),
                         };
+                        // virtualization: blocks far off-screen reuse cached heights
+                        // (exact same layout params) instead of rebuilding their text jobs
+                        if bi != focus_block {
+                            if let Some(eh) = self.block_heights.get(&bi).copied() {
+                                let cur_y = ui.cursor().min.y;
+                                if cur_y > clip.max.y + 240.0 || cur_y + eh + pad_top < clip.min.y - 240.0 {
+                                    ui.add_space(pad_top);
+                                    ui.allocate_exact_size(Vec2::new(wrap_w, eh + 4.0), egui::Sense::hover());
+                                    for _ in gwords { word_rects.push(Rect::NOTHING); }
+                                    continue;
+                                }
+                            }
+                        }
                         ui.add_space(pad_top);
 
                         // build job; track per-global-word glyph ranges
@@ -1815,6 +1840,7 @@ impl App {
                         }
                         let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
                         let h = galley.size().y.max(size * 1.4);
+                        self.block_heights.insert(bi, h);
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(wrap_w, h + 4.0), Sense::click());
                         if resp.clicked() {
                             click_pos = ui.input(|i| i.pointer.interact_pos());
@@ -2225,13 +2251,26 @@ impl App {
                             }
                         }
                     }
-                    let texts = self.texts().clone();
+                    self.texts();
+                    if self.search_lower.is_none() {
+                        let mut lower: HashMap<String, String> = HashMap::new();
+                        if let Some(tmap) = &self.texts {
+                            for (bid, pages) in tmap {
+                                for (rel, text) in pages {
+                                    lower.insert(format!("{bid}\0{rel}"), text.to_lowercase());
+                                }
+                            }
+                        }
+                        self.search_lower = Some(lower);
+                    }
+                    let texts_map = self.texts.as_ref().unwrap();
+                    let lower_map = self.search_lower.as_ref().unwrap();
                     'outer: for book in &self.index.books {
                         if book.kind != "book" { continue; }
-                        let Some(pages) = texts.get(&book.id) else { continue };
+                        let Some(pages) = texts_map.get(&book.id) else { continue };
                         for (rel, text) in pages {
                             if hits.len() >= 60 { break 'outer; }
-                            let low = text.to_lowercase();
+                            let low = lower_map.get(&format!("{}\0{rel}", book.id)).map(|s| s.as_str()).unwrap_or("");
                             if let Some(i) = low.find(&q) {
                                 let title = book
                                     .chapters
@@ -2615,7 +2654,7 @@ impl eframe::App for App {
             }
         }
         self.handle_keys(&ctx);
-        if self.liquid {
+        if self.liquid && ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
             ctx.request_repaint_after(Duration::from_millis(80));
         }
         self.poll_updates();
