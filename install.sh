@@ -20,34 +20,51 @@ BIN_DIR="$PREFIX/bin"
 APP_DIR="$PREFIX/share/applications"
 ICON_DIR="$PREFIX/share/icons/hicolor/scalable/apps"
 
-echo "==> Building RustBook (release)"
-if [ "$NO_BUILD" = 0 ]; then
+# Binary resolution: source checkout (cargo build) or release tarball (bin/)
+BIN_SRC=""
+if [ "$NO_BUILD" = 0 ] && [ -f Cargo.toml ]; then
+  echo "==> Building RustBook (release)"
   cargo build --release
+  BIN_SRC="target/release/rust-book"
+elif [ -x target/release/rust-book ]; then
+  BIN_SRC="target/release/rust-book"
+elif [ -x bin/rust-book ]; then
+  echo "==> Using prebuilt binary from release tarball"
+  BIN_SRC="bin/rust-book"
+else
+  echo "error: no binary found — build from a checkout (cargo) or use the release tarball" >&2; exit 1
 fi
-test -x target/release/rust-book || { echo "error: target/release/rust-book missing (drop --no-build)" >&2; exit 1; }
 
 if [ "$WITH_DATA" = 1 ]; then
   echo "==> Fetching offline data (voices + books) into $DATA_DIR"
-  # fetch-data works relative to a checkout layout; run it in-repo then copy below.
-  bash scripts/fetch-data.sh "$PWD"
+  if [ -f scripts/fetch-data.sh ]; then
+    bash scripts/fetch-data.sh "$DATA_DIR"
+  else
+    echo "    WARNING: scripts/fetch-data.sh missing in this package" >&2
+  fi
 fi
 
 echo "==> Installing binary -> $BIN_DIR/rust-book"
 mkdir -p "$BIN_DIR" "$DATA_DIR"
 rm -f "$BIN_DIR/rust-book"
-install -m 755 target/release/rust-book "$BIN_DIR/rust-book"
+install -m 755 "$BIN_SRC" "$BIN_DIR/rust-book"
 
 echo "==> Installing offline data -> $DATA_DIR"
 # runtime needs only the built library (not the cloned sources) + tts/
+# (--with-data already placed everything in $DATA_DIR; local copies are the fallback)
 mkdir -p "$DATA_DIR/library"
-if [ -f library/index.json ]; then
+if [ -f "$DATA_DIR/library/index.json" ]; then
+  echo "    library already in place (fetched)"
+elif [ -f library/index.json ]; then
   cp library/index.json library/texts.json "$DATA_DIR/library/" 2>/dev/null || true
   [ -d library/html ] && cp -a library/html "$DATA_DIR/library/"
   echo "    library (built books + index) copied"
 else
   echo "    WARNING: library/index.json not found — run: bash scripts/fetch-data.sh $DATA_DIR" >&2
 fi
-if [ -d tts ]; then
+if [ -d "$DATA_DIR/tts/piper" ]; then
+  echo "    tts already in place (fetched)"
+elif [ -d tts ]; then
   mkdir -p "$DATA_DIR/tts"
   cp -a tts/. "$DATA_DIR/tts/"
   echo "    tts (offline voices) copied"
@@ -57,9 +74,11 @@ fi
 
 echo "==> Desktop entry + icon"
 mkdir -p "$APP_DIR" "$ICON_DIR"
-sed -e "s|@EXEC@|$BIN_DIR/rust-book|" packaging/rust-book.desktop > "$APP_DIR/rust-book.desktop"
+DESK_SRC="packaging/rust-book.desktop"; [ -f "$DESK_SRC" ] || DESK_SRC="share/applications/rust-book.desktop"
+sed -e "s|@EXEC@|$BIN_DIR/rust-book|" "$DESK_SRC" > "$APP_DIR/rust-book.desktop"
 chmod 644 "$APP_DIR/rust-book.desktop"
-cp assets/icon.svg "$ICON_DIR/rust-book.svg"
+if [ -f assets/icon.svg ]; then cp assets/icon.svg "$ICON_DIR/rust-book.svg";
+elif [ -f share/icons/hicolor/scalable/apps/rust-book.svg ]; then cp share/icons/hicolor/scalable/apps/rust-book.svg "$ICON_DIR/rust-book.svg"; fi
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "$PREFIX/share/icons/hicolor" 2>/dev/null || true
 command -v update-desktop-database >/dev/null && update-desktop-database "$APP_DIR" 2>/dev/null || true
 

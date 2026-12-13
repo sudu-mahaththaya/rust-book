@@ -22,6 +22,16 @@ The complete Rust documentation lives on this machine — **no network needed**:
 
 ## Install (easy, native)
 
+**One-line curl install** (latest release + complete offline library):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sudu-mahaththaya/rust-book/main/install-curl.sh | bash
+```
+
+🌐 **Website:** https://sudu-mahaththaya.github.io/rust-book/
+
+Or install from source:
+
 ```sh
 git clone https://github.com/sudu-mahaththaya/rust-book.git
 cd rust-book

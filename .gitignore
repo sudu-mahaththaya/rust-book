@@ -8,3 +8,6 @@ target/
 tts/piper/
 tts/voice/
 tts/*.tar.gz
+
+rust-book-v*-linux-x86_64/
+rust-book-v*-linux-x86_64.tar.gz

@@ -1432,6 +1432,25 @@ fn selfocus_at_line(rects: &[Rect], line_y: f32) -> Option<usize> {
     rects.iter().position(|r| r.is_finite() && r.width() > 0.0 && r.max.y >= line_y)
 }
 
+/// Soft coloured glow blobs behind the glass panels (concentric alpha rings).
+fn glass_glow(painter: &egui::Painter, rect: Rect) {
+    let blobs: [(egui::Pos2, f32, Color32); 2] = [
+        (egui::pos2(rect.max.x - 40.0, rect.min.y - 20.0), 260.0, RED),
+        (egui::pos2(rect.min.x + 30.0, rect.max.y + 20.0), 300.0, Color32::from_rgb(96, 64, 190)),
+    ];
+    for (c, r, col) in blobs {
+        let steps = 14;
+        for i in (0..steps).rev() {
+            let f = 1.0 - (i as f32) * (1.0 / steps as f32) * 0.92;
+            let fade = ((steps - i) as f32 / steps as f32).powi(2);
+            painter.circle_filled(c, r * f, col.gamma_multiply(0.045 * fade));
+        }
+    }
+}
+fn glass_fill(dark: bool, alpha: u8) -> Color32 {
+    if dark { Color32::from_rgba_unmultiplied(30, 26, 36, alpha) } else { Color32::from_rgba_unmultiplied(255, 255, 255, alpha) }
+}
+
 fn apply_visuals(ctx: &egui::Context, dark: bool) {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     v.panel_fill = if dark { BG } else { BG_L };
@@ -1440,14 +1459,15 @@ fn apply_visuals(ctx: &egui::Context, dark: bool) {
     v.override_text_color = Some(if dark { TEXT } else { TEXT_L });
     v.selection.bg_fill = RED.gamma_multiply(0.45);
     v.hyperlink_color = RED_SOFT;
-    let r = CornerRadius::same(10);
+    let r = CornerRadius::same(12);
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = r;
-        w.bg_fill = glass(0.10);
-        w.weak_bg_fill = glass(0.10);
-        w.bg_stroke = Stroke::NONE;
+        w.bg_fill = glass(0.09);
+        w.weak_bg_fill = glass(0.07);
+        w.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(30));
     }
     v.widgets.hovered.bg_fill = glass(0.18);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(55));
     v.widgets.active.bg_fill = RED.gamma_multiply(0.85);
     ctx.set_visuals(v);
 }
@@ -1456,6 +1476,26 @@ impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         let q = self.query.trim().to_lowercase();
         egui::ScrollArea::vertical().id_salt("side").auto_shrink([false, false]).show(ui, |ui| {
+            // brand block
+            Frame::new()
+                .fill(if self.dark { Color32::from_white_alpha(12) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 170) })
+                .stroke(Stroke::new(1.0, if self.dark { Color32::from_white_alpha(30) } else { Color32::from_rgba_unmultiplied(30, 20, 40, 24) }))
+                .corner_radius(CornerRadius::same(16))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(34.0, 34.0), Sense::hover());
+                        ui.painter().rect_filled(r, CornerRadius::same(10), RED);
+                        let job = LayoutJob::simple("R".to_string(), FontId::new(20.0, FontFamily::Proportional), Color32::WHITE, r.width());
+                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        ui.painter().galley(r.min + Vec2::new(9.0, 5.0), g, Color32::WHITE);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("RustBook").size(16.0).strong());
+                            ui.label(RichText::new("read at the speed of focus").size(11.0).color(TEXT_FAINT));
+                        });
+                    });
+                });
+            ui.add_space(6.0);
             if !self.bookmarks.is_empty() {
                 egui::CollapsingHeader::new(RichText::new(format!("🔖 Bookmarks ({})", self.bookmarks.len())).size(14.0))
                     .default_open(true)
@@ -1577,11 +1617,15 @@ impl App {
                 for book in &self.index.books {
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(300.0, 124.0), Sense::click());
                     let p = ui.painter();
-                    let fill = if resp.hovered() { MENU } else { SURFACE };
+                    let fill = if resp.hovered() {
+                        if self.dark { Color32::from_white_alpha(26) } else { Color32::WHITE }
+                    } else if self.dark { Color32::from_white_alpha(13) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 190) };
                     p.rect_filled(rect, CornerRadius::same(16), fill);
-                    if resp.hovered() {
-                        p.rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.5, RED.gamma_multiply(0.8)), egui::StrokeKind::Inside);
-                    }
+                    p.rect_stroke(rect, CornerRadius::same(16),
+                        if resp.hovered() { Stroke::new(1.5, RED.gamma_multiply(0.85)) }
+                        else if self.dark { Stroke::new(1.0, Color32::from_white_alpha(34)) }
+                        else { Stroke::new(1.0, Color32::from_rgba_unmultiplied(30, 20, 40, 26)) },
+                        egui::StrokeKind::Inside);
                     // cover tile: first letter in accent rounded square
                     let initial = book.title.chars().find(|c| c.is_alphabetic()).unwrap_or('R');
                     let tile = Rect::from_min_size(rect.min + Vec2::new(14.0, 14.0), Vec2::new(52.0, 52.0));
@@ -1743,7 +1787,7 @@ impl eframe::App for App {
 
         // top bar (ytm-rs style: slim, centred search, pill controls)
         egui::Panel::top("topbar")
-            .frame(Frame::new().fill(if self.dark { SURFACE } else { Color32::WHITE }).inner_margin(egui::Margin::symmetric(10, 6)))
+            .frame(Frame::new().fill(glass_fill(self.dark, 215)).inner_margin(egui::Margin::symmetric(10, 6)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(70) }))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let label = if self.show_sidebar { "⟨" } else { "☰" };
@@ -1797,7 +1841,7 @@ impl eframe::App for App {
             egui::Panel::left("sidebar")
                 .resizable(false)
                 .exact_size(300.0)
-                .frame(Frame::new().fill(if self.dark { MENU.gamma_multiply(0.55) } else { SURFACE_L }))
+                .frame(Frame::new().fill(glass_fill(self.dark, 185)))
                 .show(ui, |ui| self.sidebar(ui));
         }
 
@@ -1810,6 +1854,7 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
             .show(ui, |ui| {
+                glass_glow(ui.painter(), ui.max_rect());
                 match self.screen {
                     Screen::Home => self.home(ui),
                     Screen::Reader => self.reader(ui),
