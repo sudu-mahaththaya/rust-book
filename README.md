@@ -85,7 +85,9 @@ karaoke-style. Your eyes stay on that word — it never leaves the focus line:
 | Click any word | It becomes the lit word (links open) |
 | `F` / ◎ | Toggle the distance dimming |
 | `A+` / `A−` | Text size |
-| `Ctrl+K` | Search (chapters + full text of all converted books) |
+| `Ctrl+K` or `/` | Search (chapters + full text of all converted books)
+| `[` / `]` | Previous / next chapter |
+| `Space` (Home) | Resume last page | |
 | `Ctrl+D` / ☆ | Bookmark page |
 | `Esc` | Stop + undim |
 

@@ -4,6 +4,22 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] — 2026-12-13
+
+UI/UX improvements — easier, livelier, less boring.
+
+### Added
+- Home hero actions: **Continue** (resumes last page *and* word), **Start reading**, and 🎲 **Surprise me** (random chapter)
+- Library filter chips on Home: All books / 📖 Books / 🦀 rustdoc / ★ Saved (books containing a bookmark)
+- Reader progress meta line (`42% · ~6 min left · word 1,234 of 4,045`) and a % label in the player bar
+- Chapter navigation: `[` / `]` keys and « » buttons in the player bar
+- `/` focuses search (like Ctrl+K); `Space` on Home resumes reading
+- Per-page word positions now persist across sessions (resume mid-chapter)
+- Pulsing glow on the lit word while playing/narrating
+
+### Changed
+- `Esc` is now layered: pause → undim → back to Library
+
 ## [1.0.3] — 2026-12-13
 
 Professionalization pass.

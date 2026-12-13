@@ -77,6 +77,10 @@ struct State {
     #[serde(default)]
     last_path: Option<PathBuf>,
     #[serde(default)]
+    last_title: Option<String>,
+    #[serde(default)]
+    positions: Vec<(PathBuf, usize)>,
+    #[serde(default)]
     bookmarks: Vec<Bookmark>,
     #[serde(default)]
     dark: Option<bool>,
@@ -590,6 +594,7 @@ struct App {
     dim: bool,
     show_sidebar: bool,
     query: String,
+    home_filter: String,
     bookmarks: Vec<Bookmark>,
     state: State,
     // per-frame geometry (screen coords), rebuilt while rendering the reader
@@ -635,6 +640,7 @@ impl App {
         }
         let mut state = load_state();
         let dark = state.dark.unwrap_or(true);
+        let saved_pos: HashMap<PathBuf, usize> = state.positions.iter().cloned().collect();
         let app = App {
             root,
             index,
@@ -652,12 +658,13 @@ impl App {
             dim: true,
             show_sidebar: true,
             query: String::new(),
+            home_filter: String::new(),
             bookmarks: std::mem::take(&mut state.bookmarks),
             state,
             word_rects: Vec::new(),
             line_y: 0.0,
             prev_offset: -1.0,
-            saved_pos: HashMap::new(),
+            saved_pos,
             frames: 0,
             shot_done: false,
             voice_on: false,
@@ -719,6 +726,8 @@ impl App {
         self.state.voice_model = self.voices.get(self.voice_idx).map(|v| v.0.clone());
         self.state.bookmarks = self.bookmarks.clone();
         self.state.last_path = self.page.as_ref().map(|p| p.path.clone());
+        self.state.last_title = self.page.as_ref().map(|p| p.title.clone());
+        self.state.positions = self.saved_pos.iter().take(120).map(|(k, v)| (k.clone(), *v)).collect();
         save_state(&self.state);
     }
 
@@ -1051,6 +1060,66 @@ impl App {
         self.page.as_ref().is_some_and(|p| self.bookmarks.iter().any(|b| b.path == p.path))
     }
 
+
+    fn continue_info(&self) -> Option<(PathBuf, String, String)> {
+        let (path, fallback) = match (&self.page, &self.state.last_path) {
+            (Some(p), _) => (p.path.clone(), p.title.clone()),
+            (None, Some(p)) => (p.clone(), self.state.last_title.clone().unwrap_or_default()),
+            (None, None) => return None,
+        };
+        for book in &self.index.books {
+            for c in &book.chapters {
+                if book.root.join(&c.path) == path {
+                    return Some((path, c.title.trim().to_string(), book.title.clone()));
+                }
+            }
+            if book.root.join(&book.entry) == path {
+                return Some((path, fallback, book.title.clone()));
+            }
+        }
+        Some((path.clone(), fallback, String::new()))
+    }
+
+    fn random_chapter(&self) -> Option<(PathBuf, String)> {
+        let mut all: Vec<(PathBuf, String)> = Vec::new();
+        for book in &self.index.books {
+            for c in &book.chapters {
+                all.push((book.root.join(&c.path), c.title.trim().to_string()));
+            }
+        }
+        if all.is_empty() { return None; }
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| (d.subsec_nanos() as usize) ^ (d.as_secs() as usize).rotate_left(17))
+            .unwrap_or(0);
+        Some(all[seed % all.len()].clone())
+    }
+
+    fn book_matches_filter(&self, book: &Book) -> bool {
+        match self.home_filter.as_str() {
+            "book" => book.kind == "book",
+            "rustdoc" => book.kind == "rustdoc",
+            "saved" => self.bookmarks.iter().any(|b| b.path.starts_with(&book.root)),
+            _ => true,
+        }
+    }
+
+    fn chapter_jump(&mut self, dir: i32) {
+        let Some(page) = &self.page else { return };
+        let cur = page.path.clone();
+        for book in self.index.books.clone() {
+            if let Some(i) = book.chapters.iter().position(|c| book.root.join(&c.path) == cur) {
+                let j = i as i32 + dir;
+                if j >= 0 && (j as usize) < book.chapters.len() {
+                    let c = &book.chapters[j as usize];
+                    let (p, title) = (book.root.join(&c.path), c.title.trim().to_string());
+                    self.open_path(p, &title);
+                }
+                return;
+            }
+        }
+    }
+
     fn texts(&mut self) -> &HashMap<String, HashMap<String, String>> {
         if self.texts.is_none() {
             self.texts = std::fs::read_to_string(self.root.join("library/texts.json"))
@@ -1086,6 +1155,10 @@ impl App {
             block_words[w.block].push(wi);
         }
 
+        let total_words = page.words.len().max(1);
+        let pct_now = (focus as f32 / total_words as f32 * 100.0).round() as i32;
+        let mins_left = (((total_words - focus.min(total_words)) as f32 / self.wpm.max(1.0)).ceil()) as i32;
+        let meta_line = format!("{pct_now}% · ~{mins_left} min left · word {} of {}", focus + 1, total_words);
         let scroll = ScrollArea::vertical()
             .id_salt("reader-scroll")
             .auto_shrink([false, false])
@@ -1093,6 +1166,8 @@ impl App {
                 ui.vertical_centered(|ui| {
                     ui.set_max_width(780.0);
                     ui.add_space(18.0);
+                    ui.label(RichText::new(meta_line).size(12.0).color(TEXT_FAINT));
+                    ui.add_space(2.0);
                     let clip = ui.clip_rect();
                     line_y = clip.min.y + clip.height() * 0.38;
                     // focus line band (karaoke-style guide, very subtle)
@@ -1237,8 +1312,14 @@ impl App {
                         if gwords.contains(&focus) {
                             if let Some(&(a, b)) = ranges.get(&focus) {
                                 if let Some(r) = union_range(&glyph_rects, a, b) {
-                                    let pill = r.expand2(Vec2::new(4.0, 1.5));
-                                    ui.painter().rect_filled(pill, 6.0, RED);
+                                    let pulse = if self.playing {
+                                        let tt = ui.ctx().input(|i| i.time);
+                                        (0.5 + 0.5 * (tt * 4.0).sin()) as f32
+                                    } else { 0.35 };
+                                    let glow = r.expand(4.0 + pulse * 4.0);
+                                    ui.painter().rect_filled(glow, 9.0, RED.gamma_multiply(0.10 + 0.10 * pulse));
+                                    let pill = r.expand2(Vec2::new(4.0, 1.5 + pulse * 0.8));
+                                    ui.painter().rect_filled(pill, 7.0, RED);
                                     let shadow = Rect::from_min_max(pill.min + Vec2::new(0.0, 2.0), pill.max + Vec2::new(0.0, 2.0));
                                     ui.painter().rect_filled(shadow, 6.0, RED.gamma_multiply(0.25));
                                 }
@@ -1320,13 +1401,16 @@ impl App {
         let mut para: i32 = 0;
         let mut font_delta: i32 = 0;
         let mut seek: Option<f32> = None;
+        let mut chap_step: i32 = 0;
         Frame::new()
             .fill(if self.dark { MENU } else { SURFACE_L })
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 // progress hairline (click to seek)
+                let words_total = self.page.as_ref().map(|p| p.words.len()).unwrap_or(0);
                 let (pr, presp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::click());
+                let presp = presp.on_hover_text(format!("{title} — {} words", words_total));
                 let painter = ui.painter();
                 painter.rect_filled(pr, 4.0, glass(if self.dark { 0.16 } else { 0.12 }));
                 let fill = Rect::from_min_max(pr.min, egui::pos2(pr.min.x + pr.width() * prog, pr.max.y));
@@ -1361,7 +1445,7 @@ impl App {
                     ui.separator();
                     // title cell: painter-drawn in a fixed slice, can never overlap neighbours
                     let avail_now = ui.available_width();
-                    let tw = if avail_now > 760.0 { (avail_now * 0.30).clamp(80.0, 260.0) } else { 0.0 };
+                    let tw = if avail_now > 620.0 { (avail_now * 0.30).clamp(80.0, 260.0) } else { 0.0 };
                     if tw > 0.0 {
                         let (trect, _) = ui.allocate_exact_size(Vec2::new(tw, 40.0), Sense::hover());
                         let maxchars = (tw / 6.5) as usize;
@@ -1372,6 +1456,8 @@ impl App {
                         let tg = ui.ctx().fonts_mut(|f| f.layout_job(tjob));
                         ui.painter().galley(trect.min + Vec2::new(2.0, 12.0), tg, tcol);
                     }
+                    ui.label(RichText::new(format!("{:.0}%", prog * 100.0)).size(12.5).color(TEXT_DIM))
+                        .on_hover_text(format!("{} words into this page", (prog * words_total as f32) as usize));
                     let wl = format!("{wpm:.0} wpm");
                     let slider_w = if avail_now > 760.0 { 185.0 } else if avail_now > 560.0 { 140.0 } else { 105.0 };
                     ui.add_sized(Vec2::new(slider_w, 32.0), egui::Slider::new(&mut wpm, 60.0..=420.0).text(wl))
@@ -1400,6 +1486,11 @@ impl App {
                     }
                     if ui.button(RichText::new("A−").size(14.0)).on_hover_text("Smaller text (−)").clicked() { font_delta = -1; }
                     if ui.button(RichText::new("A+").size(14.0)).on_hover_text("Bigger text (+)").clicked() { font_delta = 1; }
+                    if avail_now > 760.0 {
+                        ui.separator();
+                        if b(ui, "«", "Previous chapter ([)") { chap_step = -1; }
+                        if b(ui, "»", "Next chapter (])") { chap_step = 1; }
+                    }
                 });
                             });
         if let Some(f) = seek {
@@ -1423,6 +1514,7 @@ impl App {
             self.wpm = wpm;
             self.persist();
         }
+        if chap_step != 0 { self.chapter_jump(chap_step); }
         if toggle {
             self.toggle_play();
         }
@@ -1609,7 +1701,8 @@ impl App {
                         }
                         for c in &book.chapters {
                             let cur = self.page.as_ref().is_some_and(|p| p.path == book.root.join(&c.path));
-                            let mut btn = egui::Button::new(RichText::new(c.title.trim()).size(13.0));
+                            let lbl = if cur { format!("▶ {}", c.title.trim()) } else { c.title.trim().to_string() };
+                            let mut btn = egui::Button::new(RichText::new(lbl).size(13.0));
                             if cur {
                                 btn = btn.fill(RED.gamma_multiply(0.35));
                             }
@@ -1625,6 +1718,7 @@ impl App {
 
     fn home(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
+            let mut open: Option<(PathBuf, String)> = None;
             ui.vertical_centered(|ui| {
                 ui.set_max_width(1040.0);
                 ui.add_space(26.0);
@@ -1642,18 +1736,66 @@ impl App {
                 );
                 ui.add_space(22.0);
             });
-            let mut open: Option<(PathBuf, String)> = None;
+            // hero actions + filter chips (in the same width-capped column as the cards)
+            {
+                let avail_w = ui.clip_rect().width().min(1040.0);
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(avail_w);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(avail_w);
+                        if let Some((path, title, book)) = self.continue_info() {
+                            let btn = egui::Button::new(RichText::new("▶ Continue").size(14.0).strong().color(Color32::WHITE))
+                                .fill(RED).corner_radius(CornerRadius::same(255));
+                            if ui.add(btn).on_hover_text("Resume where you left off (Space)").clicked() {
+                                open = Some((path, title.clone()));
+                            }
+                            let where_lbl = if book.is_empty() { title } else { format!("{title} · {book}") };
+                            ui.label(RichText::new(where_lbl).size(13.0).color(TEXT_DIM));
+                        } else if let Some(first_book) = self.index.books.iter().find(|b| b.kind == "book") {
+                            let p = first_book.chapters.first().map(|c| first_book.root.join(&c.path)).unwrap_or_else(|| first_book.root.join(&first_book.entry));
+                            let btn = egui::Button::new(RichText::new("▶ Start reading").size(14.0).strong().color(Color32::WHITE))
+                                .fill(RED).corner_radius(CornerRadius::same(255));
+                            if ui.add(btn).on_hover_text(first_book.title.clone()).clicked() { open = Some((p, first_book.title.clone())); }
+                        }
+                        let dice = egui::Button::new(RichText::new("🎲 Surprise me").size(14.0)).corner_radius(CornerRadius::same(255));
+                        if ui.add(dice).on_hover_text("Open a random chapter — serendipity mode").clicked() {
+                            if let Some(x) = self.random_chapter() { open = Some(x); }
+                        }
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(avail_w);
+                        for (lbl, val) in [("All books", ""), ("📖 Books", "book"), ("🦀 rustdoc", "rustdoc"), ("★ Saved", "saved")] {
+                            let sel = self.home_filter == val;
+                            let btn = if sel {
+                                egui::Button::new(RichText::new(lbl).size(13.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
+                            } else {
+                                egui::Button::new(RichText::new(lbl).size(13.0)).corner_radius(CornerRadius::same(255))
+                            };
+                            if ui.add(btn).clicked() { self.home_filter = val.to_string(); }
+                        }
+                    });
+                    ui.add_space(16.0);
+                });
+            }
+            let mut shown = 0usize;
             let avail_w = ui.clip_rect().width().min(1040.0);
               ui.vertical_centered(|ui| {
                 ui.set_max_width(avail_w);
                 ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(avail_w);
                 for book in &self.index.books {
+                    if !self.book_matches_filter(book) { continue; }
+                    shown += 1;
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(300.0, 124.0), Sense::click());
                     let p = ui.painter();
                     let fill = if resp.hovered() {
                         if self.dark { Color32::from_white_alpha(26) } else { Color32::WHITE }
                     } else if self.dark { Color32::from_white_alpha(13) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 190) };
+                    if resp.hovered() {
+                        let lift = Rect::from_min_max(rect.min + Vec2::new(0.0, 4.0), rect.max + Vec2::new(0.0, 4.0));
+                        p.rect_filled(lift, CornerRadius::same(16), Color32::from_black_alpha(80));
+                    }
                     p.rect_filled(rect, CornerRadius::same(16), fill);
                     p.rect_stroke(rect, CornerRadius::same(16),
                         if resp.hovered() { Stroke::new(1.5, RED.gamma_multiply(0.85)) }
@@ -1707,6 +1849,11 @@ impl App {
                 }
                 });
               });
+            if shown == 0 {
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new("Nothing here yet — press ☆ / Ctrl+D on a page to fill ★ Saved.").size(13.0).color(TEXT_FAINT));
+                });
+            }
             if let Some((p, t)) = open {
                 self.open_path(p, &t);
             }
@@ -1715,7 +1862,7 @@ impl App {
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
         let editing = ctx.memory(|m| m.focused().is_some());
-        let (space, left, right, up, down, f, plus, minus, esc, kmax, dkey) =
+        let (space, left, right, up, down, f, plus, minus, esc, kmax, dkey, slash, open_b, close_b) =
             ctx.input(|i| {
                 (
                     i.key_pressed(Key::Space),
@@ -1729,6 +1876,9 @@ impl App {
                     i.key_pressed(Key::Escape),
                     i.modifiers.ctrl && i.key_pressed(Key::K),
                     i.modifiers.ctrl && i.key_pressed(Key::D),
+                    i.key_pressed(Key::Slash),
+                    i.key_pressed(Key::OpenBracket),
+                    i.key_pressed(Key::CloseBracket),
                 )
             });
         if kmax {
@@ -1737,6 +1887,10 @@ impl App {
         }
         if dkey {
             self.toggle_bookmark();
+            return;
+        }
+        if slash && !editing {
+            ctx.memory_mut(|m| m.request_focus(egui::Id::NULL.with("top-search")));
             return;
         }
         if plus {
@@ -1752,16 +1906,31 @@ impl App {
         if editing {
             return;
         }
-        if space && matches!(self.screen, Screen::Reader) {
-            self.toggle_play();
+        if space {
+            match self.screen {
+                Screen::Reader => self.toggle_play(),
+                Screen::Home => {
+                    if let Some((p, t, _)) = self.continue_info() {
+                        self.open_path(p, &t);
+                        return;
+                    }
+                }
+            }
         }
+        if open_b { self.chapter_jump(-1); }
+        if close_b { self.chapter_jump(1); }
         if f {
             self.dim = !self.dim;
         }
         if i_key_v(&ctx) { self.toggle_voice(); }
         if esc {
-            self.playing = false;
-            self.dim = false;
+            if self.playing {
+                self.toggle_play();
+            } else if self.dim {
+                self.dim = false;
+            } else if matches!(self.screen, Screen::Reader) {
+                self.screen = Screen::Home;
+            }
         }
         let shift = ctx.input(|i| i.modifiers.shift);
         let step = if shift { 10 } else { 1 };
@@ -1900,6 +2069,7 @@ impl eframe::App for App {
             let path = p.path.clone();
             if self.saved_pos.get(&path) != Some(&self.focus) {
                 self.saved_pos.insert(path, self.focus);
+                if self.frames % 180 == 0 { self.persist(); }
             }
         }
     }
