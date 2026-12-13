@@ -4,6 +4,26 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.8] — 2026-12-13
+
+Calm sound and real rest — the cheer counters are gone.
+
+### Added
+- ♪ **Soft click sounds** — gentle synthesized ticks as the focus word advances,
+  a soft thock at paragraph jumps and a quiet whoosh between chapters.
+  Synthesized on your machine, no audio files shipped; toggle in the top bar
+  (`RUSTBOOK_SFX=0` disables)
+- 🎵 **Calm background music** — a generated 48-second ambient pad loop
+  (Am9 – Fmaj9 – Cmaj9 – Gadd9) at low volume that fits reading; it pauses
+  automatically under narration and resumes after. Toggle 🎵 in the top bar
+- 🌿 **Breath breaks** — a real silent pause before each new paragraph while
+  speed-reading, extra silence between paragraphs in narration, and a gentle
+  "look away and breathe" reminder after 12 minutes of continuous reading
+
+### Removed
+- Daily word goal, day streaks, milestone cheers and the chapter-complete
+  toast — no more gamified pressure; sound and rest instead
+
 ## [1.0.7] — 2026-12-13
 
 Living liquid background — magic, but never in the way of reading.

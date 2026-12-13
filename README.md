@@ -103,7 +103,10 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 
 - 📚 **Complete & offline** — 23 books / 1,600+ chapters (TRPL, Rust by Example, Reference, Nomicon, Edition Guide, Embedded + rustup std/core/cargo docs linked live from your toolchain). No network after install.
 - 🧘 **Focus mode** — `F11` for true fullscreen: only the text, dimmed surroundings, narrower column. Progress (page + word) is saved continuously and on close.
-- 🔥 **Stay motivated** — daily 1,000-word goal with progress bar, day streaks, milestone cheers, and a 🎉 when you finish a chapter.
+- ♪ **Soft click sounds** — gentle ticks as the focus word moves, a soft thock between paragraphs;
+  no counters, no gamification — just calm, satisfying sound (toggle in the top bar)
+- 🎵 **Calm background music** — a soft generated ambient pad loop that pauses under narration, on/off in the top bar
+- 🌿 **Breath breaks** — a real pause before each new paragraph and a gentle eyes-rest reminder every 12 minutes
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
 - 🎧 **Human offline narration** — Piper neural voices (Ryan ⭐ / Lessac) read sentence-by-sentence, synced word-by-word to the lit word. Tiny, fast (several × real-time), fully on-device.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.

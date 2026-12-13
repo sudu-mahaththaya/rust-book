@@ -9,7 +9,7 @@
 //!    of the screen — scrolling moves the word, never the other way round.
 //!  • Play/arrows pin the word to that line so your eyes never move.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -82,7 +82,9 @@ struct State {
     #[serde(default)]
     zen: Option<bool>,
     #[serde(default)]
-    word_log: Vec<(i64, u32)>,
+    music: Option<bool>,
+    #[serde(default)]
+    sfx: Option<bool>,
     #[serde(default)]
     liquid: Option<bool>,
     #[serde(default)]
@@ -102,47 +104,6 @@ struct State {
 }
 
 
-
-const DAILY_GOAL: u32 = 1000;
-
-fn today_index() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| (d.as_secs() / 86_400) as i64)
-        .unwrap_or(0)
-}
-fn log_add(log: &mut Vec<(i64, u32)>, day: i64, n: u32) {
-    if let Some(e) = log.iter_mut().find(|(d, _)| *d == day) {
-        e.1 = e.1.saturating_add(n);
-    } else {
-        log.push((day, n));
-    }
-    log.sort_by_key(|(d, _)| *d);
-    let excess = log.len().saturating_sub(60);
-    if excess > 0 { log.drain(0..excess); }
-}
-fn log_day(log: &[(i64, u32)], day: i64) -> u32 {
-    log.iter().find(|(d, _)| *d == day).map(|(_, n)| *n).unwrap_or(0)
-}
-fn streak_of(log: &[(i64, u32)], today: i64) -> i64 {
-    let mut day = if log_day(log, today) > 0 { today }
-        else if log_day(log, today - 1) > 0 { today - 1 }
-        else { return 0; };
-    let mut streak = 0;
-    while log_day(log, day) > 0 { streak += 1; day -= 1; }
-    streak
-}
-fn encouragement(today: u32) -> &'static str {
-    match today {
-        0 => "🎯 goal: 1,000 words — press Space & go!",
-        1..=99 => "🌱 every word counts",
-        100..=249 => "🚀 warming up!",
-        250..=499 => "💪 great momentum — keep going!",
-        500..=749 => "🔥 over halfway!",
-        750..=999 => "🏁 almost there!",
-        _ => "🏆 goal smashed — legend!",
-    }
-}
 
 /// Resolve a book root stored in index.json against the installed data root.
 /// - relative ("html/book") → `<data>/library/html/book`
@@ -527,9 +488,9 @@ fn build_words(blocks: &[Block]) -> Vec<Word> {
         for seg in &b.segs {
             for w in seg.text.split_whitespace() {
                 let pause = if w.ends_with(|c| ".!?…".contains(c)) {
-                    1.8
+                    2.0
                 } else if w.ends_with(',') || w.ends_with(';') || w.ends_with(':') {
-                    1.35
+                    1.5
                 } else {
                     1.0
                 };
@@ -594,7 +555,7 @@ fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, Pa
             let spawned = Command::new(&piper)
                 .args(["--model"]).arg(model)
                 .args(["--length-scale"]).arg(&scale_s)
-                .args(["--sentence-silence"]).arg("0.25")
+                .args(["--sentence-silence"]).arg("0.35")
                 .args(["--output-file"]).arg(wav)
                 .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
                 .spawn();
@@ -669,9 +630,14 @@ struct App {
     zen: bool,
     prev_dim: Option<bool>,
     saved_on_close: bool,
-    word_log: Vec<(i64, u32)>,
-    cheered_pages: HashSet<PathBuf>,
     liquid: bool,
+    music_on: bool,
+    sfx_on: bool,
+    music_child: Option<Child>,
+    last_sfx: Option<Instant>,
+    last_rest: Instant,
+    breath_until: Option<Instant>,
+    last_music_try: Option<Instant>,
     // self-update + toasts + search cache
     upd: Upd,
     upd_rx: Option<mpsc::Receiver<UpdMsg>>,
@@ -818,6 +784,152 @@ fn cli_update() -> Result<(), String> {
     Ok(())
 }
 
+
+// ---------------------------------------------------------------- soft sounds + calm ambient music
+fn sfx_dir() -> PathBuf {
+    let d = update_cache_dir().parent().map(|p| p.join("sfx")).unwrap_or_else(|| PathBuf::from("sfx"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+fn write_wav_mono(path: &Path, samples: &[f32], rate: u32) -> std::io::Result<()> {
+    let mut v: Vec<u8> = Vec::with_capacity(44 + samples.len() * 2);
+    let data_len = (samples.len() * 2) as u32;
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data_len).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    v.extend_from_slice(&1u16.to_le_bytes()); // mono
+    v.extend_from_slice(&rate.to_le_bytes());
+    v.extend_from_slice(&(rate * 2).to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&data_len.to_le_bytes());
+    for s in samples {
+        let x = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    std::fs::write(path, v)
+}
+fn pseudo_noise(i: usize) -> f32 {
+    let x = (i as u32).wrapping_mul(22695477).wrapping_add(1);
+    (((x >> 8) & 0xff) as f32) / 127.5 - 1.0
+}
+fn ensure_sfx(name: &str) -> Option<PathBuf> {
+    let path = sfx_dir().join(format!("{name}.wav"));
+    if path.exists() { return Some(path); }
+    let rate = 22050u32;
+    let samples: Vec<f32> = match name {
+        "tick" => {
+            let n = (rate as f32 * 0.05) as usize;
+            (0..n).map(|i| {
+                let tt = i as f32 / rate as f32;
+                let env = (-tt * 140.0).exp();
+                ((tt * 1890.0 * std::f32::consts::TAU).sin() * 0.7 + (tt * 2870.0 * std::f32::consts::TAU).sin() * 0.3) * env * 0.45
+                    + pseudo_noise(i) * env * 0.10
+            }).collect()
+        }
+        "thock" => {
+            let n = (rate as f32 * 0.10) as usize;
+            (0..n).map(|i| {
+                let tt = i as f32 / rate as f32;
+                let f = 210.0 - 115.0 * (tt * 8.0).min(1.0);
+                (tt * f * std::f32::consts::TAU).sin() * (-tt * 26.0).exp() * 0.6
+                    + pseudo_noise(i) * (-tt * 320.0).exp() * 0.18
+            }).collect()
+        }
+        "whoosh" => {
+            let n = (rate as f32 * 0.22) as usize;
+            let mut prev = 0.0f32;
+            (0..n).map(|i| {
+                prev += 0.22 * (pseudo_noise(i) - prev);
+                let tt = i as f32 / n as f32;
+                prev * (std::f32::consts::PI * tt).sin().powf(1.5) * 0.5
+            }).collect()
+        }
+        "chime" => {
+            let n = (rate as f32 * 0.6) as usize;
+            (0..n).map(|i| {
+                let tt = i as f32 / rate as f32;
+                let (f, lt) = if tt < 0.25 { (880.0, tt) } else { (1318.5, tt - 0.25) };
+                (lt * f * std::f32::consts::TAU).sin() * (-lt * 9.0).exp() * 0.30
+                    + (lt * f * 2.0 * std::f32::consts::TAU).sin() * (-lt * 14.0).exp() * 0.08
+            }).collect()
+        }
+        _ => return None,
+    };
+    write_wav_mono(&path, &samples, rate).ok()?;
+    Some(path)
+}
+fn ensure_ambient() -> Option<PathBuf> {
+    let path = sfx_dir().join("ambient.wav");
+    if path.exists() { return Some(path); }
+    let rate = 22050u32;
+    let chord_dur = 12.0f32;
+    let total = chord_dur * 4.0;
+    let n = (rate as f32 * total) as usize;
+    // Am9 · Fmaj9 · Cmaj9 · Gadd9 — low, warm, no melody to chase
+    let chords: [[f32; 5]; 4] = [
+        [110.00, 164.81, 246.94, 261.63, 329.63],
+        [87.31, 130.81, 196.00, 220.00, 329.63],
+        [130.81, 196.00, 246.94, 293.66, 329.63],
+        [98.00, 146.83, 220.00, 246.94, 369.99],
+    ];
+    let gains = [0.20f32, 0.15, 0.10, 0.12, 0.09];
+    let smooth = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+    let mut samples = vec![0.0f32; n];
+    for (ci, chord) in chords.iter().enumerate() {
+        let cstart = ci as f32 * chord_dur;
+        for i in 0..n {
+            let tt = i as f32 / rate as f32;
+            // weight: fade in over first 3s of the chord, out over last 3s (overlap = crossfade)
+            let local = tt - cstart;
+            if local < -3.0 || local > chord_dur + 3.0 { continue; }
+            let w = smooth((local + 3.0) / 3.0) * (1.0 - smooth((local - (chord_dur - 3.0)) / 3.0));
+            if w <= 0.001 { continue; }
+            let env = (1.0 + 0.18 * (tt * 0.07 * std::f32::consts::TAU + ci as f32).sin())
+                * (1.0 + 0.12 * (tt * 0.11 * std::f32::consts::TAU + ci as f32 * 1.7).sin());
+            let mut s = 0.0f32;
+            for (pi, f) in chord.iter().enumerate() {
+                s += (tt * f * std::f32::consts::TAU + pi as f32 * 0.9).sin() * gains[pi];
+                s += (tt * f * 2.0 * std::f32::consts::TAU).sin() * gains[pi] * 0.25;
+            }
+            samples[i] += s * w * env;
+        }
+    }
+    // global fade in/out for a clean loop point, gentle overall gain
+    let fade_n = (rate as f32 * 3.0) as usize;
+    for i in 0..n {
+        let g = if i < fade_n { i as f32 / fade_n as f32 } else if i >= n - fade_n { (n - i) as f32 / fade_n as f32 } else { 1.0 };
+        samples[i] *= g * g * 0.55;
+    }
+    write_wav_mono(&path, &samples, rate).ok()?;
+    Some(path)
+}
+fn spawn_music_player(path: &Path) -> Option<Child> {
+    if find_in_path("ffplay") {
+        if let Ok(c) = std::process::Command::new("ffplay")
+            .args(["-nodisp", "-autoexit", "-loglevel", "quiet", "-loop", "1", "-volume", "14"])
+            .arg(path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+            return Some(c);
+        }
+    }
+    if find_in_path("paplay") {
+        if let Ok(c) = std::process::Command::new("paplay").args(["--volume=9000"]).arg(path)
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+            return Some(c);
+        }
+    }
+    if find_in_path("pw-play") {
+        if let Ok(c) = std::process::Command::new("pw-play").args(["--volume=0.14"]).arg(path)
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+            return Some(c);
+        }
+    }
+    None
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let root = project_root();
@@ -840,7 +952,8 @@ impl App {
         let dark = state.dark.unwrap_or(true);
         let saved_pos: HashMap<PathBuf, usize> = state.positions.iter().cloned().collect();
         let zen0 = state.zen.unwrap_or(false) || std::env::var_os("RUSTBOOK_ZEN").is_some();
-        let word_log0 = state.word_log.clone();
+        let music0 = state.music.unwrap_or(false);
+        let sfx0 = state.sfx.unwrap_or(true) && std::env::var("RUSTBOOK_SFX").map(|v| v != "0").unwrap_or(true);
         let liquid0 = state.liquid.unwrap_or(true) && std::env::var("RUSTBOOK_LIQUID").map(|v| v != "0").unwrap_or(true);
         let app = App {
             root,
@@ -869,8 +982,13 @@ impl App {
             zen: zen0,
             prev_dim: None,
             saved_on_close: false,
-            word_log: word_log0,
-            cheered_pages: HashSet::new(),
+            music_on: music0,
+            sfx_on: sfx0,
+            music_child: None,
+            last_sfx: None,
+            last_rest: Instant::now(),
+            breath_until: None,
+            last_music_try: None,
             liquid: liquid0,
             frames: 0,
             shot_done: false,
@@ -943,7 +1061,8 @@ impl App {
         self.state.last_title = self.page.as_ref().map(|p| p.title.clone());
         self.state.positions = self.saved_pos.iter().take(120).map(|(k, v)| (k.clone(), *v)).collect();
         self.state.zen = Some(self.zen);
-        self.state.word_log = self.word_log.clone();
+        self.state.music = Some(self.music_on);
+        self.state.sfx = Some(self.sfx_on);
         self.state.liquid = Some(self.liquid);
         save_state(&self.state);
     }
@@ -976,23 +1095,23 @@ impl App {
     }
 
     fn set_focus(&mut self, idx: usize, pin: bool) {
-        let Some(page) = &self.page else { return };
-        if page.words.is_empty() {
-            return;
-        }
-        let new_focus = idx.min(page.words.len() - 1);
+        let (total, first_block_of) = match &self.page {
+            Some(pg) if !pg.words.is_empty() => (pg.words.len(), pg.words[idx.min(pg.words.len() - 1)].block),
+            _ => return,
+        };
+        let _ = total;
         let old_focus = self.focus;
+        let new_focus = idx.min(total - 1);
         self.focus = new_focus;
-        self.focus_block = page.words[self.focus].block;
-        if new_focus > old_focus {
-            let total = page.words.len();
-            let path = page.path.clone();
-            let delta = (new_focus - old_focus) as u32;
-            if delta <= 50 { self.count_words_read(delta); }
-            if new_focus == total - 1 && self.cheered_pages.insert(path) {
-                self.toast("🎉 Chapter complete! Press ] for the next chapter");
-            }
-        }
+        self.focus_block = first_block_of;
+        // soft ASMR tick on deliberate single-word steps (never under narration)
+        let want_tick = pin
+            && self.sfx_on
+            && !self.speech_driving
+            && self.cur_sent.is_none()
+            && !(self.voice_on && self.playing)
+            && new_focus == old_focus + 1;
+        if want_tick { self.sfx("tick"); }
         if !self.speech_driving && self.cur_sent.is_some() {
             self.cancel_speech();
             if pin { self.pin_pending = true; }
@@ -1001,21 +1120,25 @@ impl App {
             self.pin_pending = true;
         }
     }
-
     fn para_jump(&mut self, dir: i32) {
-        let Some(page) = &self.page else { return };
-        let mut target = self.focus_block as i32 + dir;
-        while target >= 0 && (target as usize) < page.blocks.len() {
-            let b = target as usize;
-            if page.words.iter().any(|w| w.block == b) {
-                let first = page.words.iter().position(|w| w.block == b).unwrap();
-                self.set_focus(first, true);
-                return;
+        let target_first = match &self.page {
+            Some(page) => {
+                let mut target = self.focus_block as i32 + dir;
+                let mut found = None;
+                while target >= 0 && (target as usize) < page.blocks.len() {
+                    let b = target as usize;
+                    if let Some(first) = page.words.iter().position(|w| w.block == b) { found = Some(first); break; }
+                    target += dir;
+                }
+                found
             }
-            target += dir;
+            None => None,
+        };
+        if let Some(first) = target_first {
+            self.set_focus(first, true);
+            self.sfx("thock");
         }
     }
-
     fn sentence_at(&self, from: usize) -> usize {
         let Some(page) = &self.page else { return from };
         let block = page.words[from].block;
@@ -1160,6 +1283,10 @@ impl App {
             }
         }
         if self.cur_sent.is_none() {
+            if let Some(until) = self.breath_until {
+                if Instant::now() < until { return; }
+                self.breath_until = None;
+            }
             if let Some(r) = self.ready_cur.take() {
                 self.start_playing(r);
             } else if let Some(r) = self.ready_next.take() {
@@ -1206,11 +1333,19 @@ impl App {
             match nxt {
                 None => { self.playing = false; self.cancel_speech(); return; }
                 Some(nxt) => {
+                    let block_changed = self.page.as_ref().is_some_and(|pg| {
+                        end < pg.words.len() && nxt < pg.words.len() && pg.words[end].block != pg.words[nxt].block
+                    });
+                    if block_changed {
+                        self.breath_until = Some(Instant::now() + Duration::from_millis(650));
+                    }
                     self.speech_driving = true;
                     self.set_focus(nxt, true);
                     self.speech_driving = false;
                     if let Some(r) = self.ready_next.take() {
-                        if r.start == nxt {
+                        if r.start == nxt && block_changed {
+                            self.ready_cur = Some(r);
+                        } else if r.start == nxt {
                             self.start_playing(r);
                         } else {
                             let _ = std::fs::remove_file(&r.wav);
@@ -1251,10 +1386,15 @@ impl App {
 
     fn toggle_play(&mut self) {
         self.playing = !self.playing;
-        if !self.playing { self.cancel_speech(); }
+        if !self.playing {
+            self.cancel_speech();
+            self.sfx("thock");
+        }
         if self.playing {
             self.last_step = Instant::now();
             self.pin_pending = true;
+            self.last_rest = Instant::now();
+            self.sfx("tick");
         }
     }
 
@@ -1349,7 +1489,10 @@ impl App {
                 break;
             }
         }
-        if let Some((p, title)) = target { self.open_path(p, &title); }
+        if let Some((p, title)) = target {
+            self.open_path(p, &title);
+            self.sfx("whoosh");
+        }
     }
     fn toast(&mut self, msg: impl Into<String>) {
         self.toast = Some((msg.into(), Instant::now()));
@@ -1435,26 +1578,6 @@ impl App {
     }
 
 
-    fn today_words(&self) -> u32 { log_day(&self.word_log, today_index()) }
-
-    fn count_words_read(&mut self, n: u32) {
-        let day = today_index();
-        let before = log_day(&self.word_log, day);
-        log_add(&mut self.word_log, day, n);
-        let after = log_day(&self.word_log, day);
-        let cheer = match (before, after) {
-            (b, a) if b < 100 && a >= 100 => Some("🌱 100 words today — momentum started!"),
-            (b, a) if b < 250 && a >= 250 => Some("🚀 250 words! Warming up nicely"),
-            (b, a) if b < 500 && a >= 500 => Some("💪 500 words — halfway to today's goal!"),
-            (b, a) if b < 750 && a >= 750 => Some("🔥 750 words — almost there!"),
-            (b, a) if b < DAILY_GOAL && a >= DAILY_GOAL => Some("🏆 Daily goal smashed! 1,000 words — you legend!"),
-            (b, a) if b < 1500 && a >= 1500 => Some("✨ 1,500 words! Unstoppable"),
-            (b, a) if b < 2000 && a >= 2000 => Some("👑 2,000 words today — reading royalty"),
-            _ => None,
-        };
-        if let Some(msg) = cheer { self.toast(msg); }
-    }
-
     fn toggle_zen(&mut self, ctx: &egui::Context) {
         if !self.zen {
             self.prev_dim = Some(self.dim);
@@ -1468,6 +1591,48 @@ impl App {
             if let Some(d) = self.prev_dim.take() { self.dim = d; }
             self.persist();
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+    }
+
+
+    fn sfx(&mut self, name: &str) {
+        if !self.sfx_on { return; }
+        if let Some(last) = self.last_sfx {
+            if last.elapsed() < Duration::from_millis(30) { return; }
+        }
+        self.last_sfx = Some(Instant::now());
+        if let Some(p) = ensure_sfx(name) {
+            let _ = self.spawn_player(&p);
+        }
+    }
+
+    fn sync_music(&mut self) {
+        let want = self.music_on && !(self.voice_on && self.playing);
+        if want {
+            if let Some(ch) = &mut self.music_child {
+                match ch.try_wait() {
+                    Ok(Some(_)) => self.music_child = None,
+                    Ok(None) => {}
+                    Err(_) => self.music_child = None,
+                }
+            }
+            let retry_ok = self.last_music_try.map(|lt| lt.elapsed() >= Duration::from_secs(2)).unwrap_or(true);
+            if self.music_child.is_none() && retry_ok {
+                self.last_music_try = Some(Instant::now());
+                if let Some(p) = ensure_ambient() {
+                    self.music_child = spawn_music_player(&p);
+                }
+            }
+        } else if let Some(mut ch) = self.music_child.take() {
+            let _ = ch.kill();
+            let _ = ch.wait();
+        }
+    }
+
+    fn stop_music(&mut self) {
+        if let Some(mut ch) = self.music_child.take() {
+            let _ = ch.kill();
+            let _ = ch.wait();
         }
     }
 
@@ -2186,20 +2351,6 @@ impl App {
                         Upd::Downloading => { ui.add_space(6.0); ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new("Downloading update…").size(12.0).color(TEXT_FAINT)); }); }
                         _ => {}
                     }
-                    ui.add_space(4.0);
-                    {
-                        let today = self.today_words();
-                        let streak = streak_of(&self.word_log, today_index());
-                        let frac = (today as f32 / DAILY_GOAL as f32).min(1.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.set_max_width(avail_w);
-                            let flame = if streak > 0 { format!("🔥 {streak}-day streak") } else { "🔥 Read today to start a streak".to_string() };
-                            ui.label(RichText::new(flame).size(13.0).color(TEXT_DIM));
-                            ui.label(RichText::new(format!("📖 {today} / {DAILY_GOAL} words today")).size(13.0).color(TEXT_DIM));
-                            ui.add(egui::ProgressBar::new(frac).desired_width(150.0).text(format!("{:.0}%", frac * 100.0)));
-                            ui.label(RichText::new(encouragement(today)).size(13.0).color(RED_SOFT));
-                        });
-                    }
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.set_max_width(avail_w);
@@ -2401,7 +2552,9 @@ impl App {
                 } else {
                     let unit = 60_000.0 / self.wpm.max(1.0);
                     let pause = p.words[self.focus].end_pause;
-                    if self.last_step.elapsed() >= Duration::from_millis((unit * pause) as u64) {
+                    // a real breath before a new paragraph — we are not machines
+                    let breath_ms = if p.words[self.focus + 1].block != p.words[self.focus].block { 550.0 } else { 0.0 };
+                    if self.last_step.elapsed() >= Duration::from_millis((unit * pause + breath_ms) as u64) {
                         self.last_step = Instant::now();
                         self.set_focus(self.focus + 1, true);
                     }
@@ -2418,6 +2571,7 @@ impl eframe::App for App {
         self.frames += 1;
         if !self.saved_on_close && ctx.input(|i| i.viewport().close_requested()) {
             self.persist();
+            self.stop_music();
             self.saved_on_close = true;
         }
         if !self.shot_done && std::env::var_os("RUSTBOOK_SCREENSHOT").is_some() {
@@ -2439,6 +2593,12 @@ impl eframe::App for App {
         }
         self.poll_updates();
         self.update_speech();
+        self.sync_music();
+        if self.playing && self.last_rest.elapsed() >= Duration::from_secs(12 * 60) {
+            self.last_rest = Instant::now();
+            self.toast("🌿 Breath break — look away for 20 seconds, relax your eyes");
+            self.sfx("chime");
+        }
         if self.playing && self.voice_on { ctx.request_repaint_after(Duration::from_millis(30)); }
 
         let (chip_label, chip_tip, chip_action) = match &self.upd {
@@ -2485,6 +2645,29 @@ impl eframe::App for App {
                             }
                             UpdChip::Check => {
                                 if ui.button(RichText::new(&chip_label).size(14.0)).on_hover_text(chip_tip.clone()).clicked() { upd_click = true; }
+                            }
+                        }
+                        {
+                            let mb = if self.music_on {
+                                egui::Button::new(RichText::new("\u{1f3b5}").size(14.0).color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
+                            } else {
+                                egui::Button::new(RichText::new("\u{1f3b5}").size(14.0)).corner_radius(CornerRadius::same(255))
+                            };
+                            if ui.add(mb).on_hover_text("Calm background music on/off (auto-pauses under narration)").clicked() {
+                                self.music_on = !self.music_on;
+                                self.persist();
+                                self.sync_music();
+                                self.toast(if self.music_on { "🎵 Calm ambient music on" } else { "🎵 Music off" });
+                            }
+                            let sb = if self.sfx_on {
+                                egui::Button::new(RichText::new("♪").size(15.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
+                            } else {
+                                egui::Button::new(RichText::new("♪").size(15.0)).corner_radius(CornerRadius::same(255))
+                            };
+                            if ui.add(sb).on_hover_text("Soft click sounds on/off").clicked() {
+                                self.sfx_on = !self.sfx_on;
+                                self.persist();
+                                if self.sfx_on { self.sfx("chime"); }
                             }
                         }
                         {
@@ -2719,21 +2902,6 @@ mod tests {
         let urls = json_strings_after(s, "browser_download_url");
         assert_eq!(urls.len(), 2);
         assert!(urls[1].contains("linux-x86_64"));
-    }
-
-    #[test]
-    fn word_log_and_streak() {
-        let mut log: Vec<(i64, u32)> = Vec::new();
-        log_add(&mut log, 100, 40);
-        log_add(&mut log, 100, 60);
-        assert_eq!(log_day(&log, 100), 100);
-        log_add(&mut log, 101, 10);
-        log_add(&mut log, 103, 5);
-        assert_eq!(streak_of(&log, 103), 1);
-        assert_eq!(streak_of(&log, 102), 2);
-        assert_eq!(streak_of(&log, 105), 0);
-        for d in 200..300 { log_add(&mut log, d, 1); }
-        assert!(log.len() <= 60);
     }
 
     #[test]

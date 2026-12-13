@@ -1,6 +1,6 @@
 # Maintainer: RustBook contributors
 pkgname=rust-book
-pkgver=1.0.7
+pkgver=1.0.8
 pkgrel=1
 pkgdesc="Complete offline Rust library with word-focus reading and human offline narration"
 arch=('x86_64')
