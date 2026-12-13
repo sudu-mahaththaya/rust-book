@@ -78,7 +78,7 @@ karaoke-style. Your eyes stay on that word — it never leaves the focus line:
 | Input | What happens |
 |---|---|
 | `Space` / ▶ | Lit word advances word-by-word at your WPM (slider in bottom bar; longer pauses at punctuation) |
-| � 🔊 Voice / `V` | **Human offline narration** (Piper neural voice, bundled in `tts/`, ~180 MB, no network): a narrator reads aloud sentence by sentence while the lit word tracks the voice — listen + watch together. Next sentence is pre-generated so playback never stalls. Code blocks are skipped, not read aloud |
+| � 🔊 Voice / `V` | **Human-like AI narration** (tiny on-device neural voice models — Ryan ♂ / Lily ♀ — bundled in `tts/`, no network): a narrator reads aloud sentence by sentence while the lit word tracks the voice — listen + watch together. Next sentence is pre-generated so playback never stalls. Code blocks are skipped, not read aloud |
 | `←` / `→` | Move the lit word (hold to repeat, `Shift` = ×10) |
 | `↑` / `↓` | Jump a paragraph |
 | **Scroll** (wheel / trackpad / scrollbar) | The lit word **follows you** — it re-lights on the first word at the focus line (38% of screen). Scrolling moves the word, never the other way |
@@ -93,7 +93,7 @@ karaoke-style. Your eyes stay on that word — it never leaves the focus line:
 | `Esc` | Stop + undim |
 
 Bottom bar: ⏮ ◀ **▶** ▶ ⏭ transport, clickable progress hairline, WPM slider
-(also sets voice speed), 🎙 voice picker (Ryan ⭐ / Lessac), 🔊 voice toggle, ◎ focus, A−/A+. Position per page, WPM, font, theme and bookmarks persist in
+(also sets voice speed), voice picker (Ryan ♂ / Lily ♀ AI voices), Voice toggle, ◎ focus, A−/A+. Position per page, WPM, font, theme and bookmarks persist in
 `~/.config/rust-book/state.json`; reopening resumes your last page and word.
 
 Home screen is a ytm-style card grid of all 23 books; the sidebar is the full
@@ -108,7 +108,7 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 - 🎵 **Calm background music** — a soft generated ambient pad loop that pauses under narration, on/off in the top bar
 - 🌿 **Breath breaks** — a real pause before each new paragraph and a gentle eyes-rest reminder every 12 minutes
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
-- 🎧 **Human offline narration** — Piper neural voices (Ryan ⭐ / Lessac) read sentence-by-sentence, synced word-by-word to the lit word. Tiny, fast (several × real-time), fully on-device.
+- 🎧 **Human-like AI narration** — tiny on-device neural voice models (Ryan ♂ warm / Lily ♀ clear, plus fast Lessac ♀) read sentence-by-sentence, synced word-by-word to the lit word. No cloud, no robotic TTS — several × real-time on CPU.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.
 - 🪟 **Glass UI** — translucent panels over a slow-drifting *liquid* background (crimson/violet/ember blobs on 20–40s cycles, alpha-capped so the text column stays calm; 🌊 toggles it), ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
 
@@ -154,7 +154,7 @@ under `~/.cache/rust-book`; if you still hit it, free `/tmp` space or set
 book paths from the temp build workspace are now rebased automatically).
 Update with the curl one-liner or `git pull && ./install.sh --no-build`.
 
-**No voice / silent narration** — Piper voices live in
+**No voice / silent narration** — AI voice models live in
 `~/.local/share/rust-book/tts/voice/`; re-run `bash scripts/fetch-data.sh
 ~/.local/share/rust-book`. Check playback with `paplay` available.
 
@@ -166,7 +166,7 @@ containing `library/` and `tts/`).
 ## Layout
 
 ```
-src/main.rs          the whole app (Rust): UI, HTML parser, focus engine, Piper voice worker
+src/main.rs          the whole app (Rust): UI, HTML parser, focus engine, on-device AI voice worker (Piper VITS models)
 tts/                 bundled offline Piper binary + voices (gitignored):
                        en_US-ryan-high ⭐ default — warmest, most human Piper voice (~120 MB, still 6× faster than real-time)
                        en_US-lessac-medium — lighter/faster fallback (auto-used if a voice ever fails on a word)

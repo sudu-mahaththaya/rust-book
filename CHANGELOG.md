@@ -4,6 +4,25 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.9] — 2026-12-13
+
+Polished player bar and human-like AI voices, male & female.
+
+### Added
+- 🎧 **Lily ♀** — a second high-quality on-device AI voice (female, clear),
+  alongside Ryan ♂; pick either in the player-bar voice menu. Tiny local
+  neural models (VITS), fully offline — no cloud, no robotic TTS
+- Voice model is remembered between sessions like everything else
+
+### Changed
+- 🎛️ **Player bar redesigned**: uniform round transport buttons with matching
+  glyphs (⏮-style paragraph jumps now use the same white triangles as word
+  steps), play button proportional to its neighbours, no more duplicated
+  “190 190 wpm” (single speed label), emoji-free Voice/voice-picker pills,
+  active toggles share one red-tinted style, and the whole bar adapts
+  cleanly to narrow windows (compact buttons, slider, and font controls
+  that appear on wider screens)
+
 ## [1.0.8] — 2026-12-13
 
 Calm sound and real rest — the cheer counters are gone.

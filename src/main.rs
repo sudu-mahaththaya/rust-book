@@ -1030,7 +1030,7 @@ impl App {
                     }
                 }
             }
-            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("lessac") { 1 } else { 2 };
+            let rank = |s: &str| if s.contains("ryan") { 0 } else if s.contains("ljspeech") { 1 } else if s.contains("lessac") { 2 } else { 3 };
             found.sort_by_key(|(s, _, _)| rank(s));
             app.voices = found;
             let want = app.state.voice_model.clone();
@@ -1410,7 +1410,7 @@ impl App {
         self.cancel_speech();
         self.voice_idx = idx;
         self.persist();
-        self.toast(format!("🎙 {}", self.voices[idx].1));
+        self.toast(format!("AI voice · {}", self.voices[idx].1));
         if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
             eprintln!("[voice] model -> {}", self.voices[idx].0);
         }
@@ -1948,69 +1948,88 @@ impl App {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.set_width(ui.available_width());
+                    let dark_c = self.dark;
+                    let txt_c = if dark_c { TEXT } else { TEXT_L };
+                    let gf = glass(if dark_c { 0.10 } else { 0.08 });
+                    let avail0 = ui.available_width();
+                    let bs: f32 = if avail0 > 760.0 { 36.0 } else { 32.0 };
+                    let ps: f32 = if avail0 > 760.0 { 46.0 } else { 40.0 };
                     let b = |ui: &mut egui::Ui, label: &str, tip: &str| {
-                        let btn = egui::Button::new(RichText::new(label).size(15.0))
+                        let btn = egui::Button::new(RichText::new(label).size(14.0).color(txt_c))
+                            .fill(gf)
                             .corner_radius(CornerRadius::same(255));
-                        let r = ui.add_sized(Vec2::new(38.0, 38.0), btn).on_hover_text(tip);
+                        let r = ui.add_sized(Vec2::new(bs, bs), btn).on_hover_text(tip);
                         r.clicked()
                     };
-                    if b(ui, "⏮", "Previous paragraph (↑)") { para = -1; }
+                    if b(ui, "|◀", "Previous paragraph (↑)") { para = -1; }
                     if b(ui, "◀", "Previous word (←)") { step = -1; }
                     let play_label = if self.playing { "❚❚" } else { "▶" };
                     let play = egui::Button::new(
-                        RichText::new(play_label).size(17.0).color(Color32::WHITE),
+                        RichText::new(play_label).size(16.0).color(Color32::WHITE),
                     )
                     .fill(RED)
                     .corner_radius(CornerRadius::same(255));
-                    if ui.add_sized(Vec2::new(52.0, 52.0), play).on_hover_text("Read aloud-focus: move word by word (Space)").clicked() {
+                    if ui.add_sized(Vec2::new(ps, ps), play).on_hover_text("Play / pause the moving focus word (Space)").clicked() {
                         toggle = true;
                     }
                     if b(ui, "▶", "Next word (→)") { step = 1; }
-                    if b(ui, "⏭", "Next paragraph (↓)") { para = 1; }
+                    if b(ui, "▶|", "Next paragraph (↓)") { para = 1; }
                     ui.separator();
                     // title cell: painter-drawn in a fixed slice, can never overlap neighbours
                     let avail_now = ui.available_width();
                     let tw = if avail_now > 620.0 { (avail_now * 0.30).clamp(80.0, 260.0) } else { 0.0 };
                     if tw > 0.0 {
-                        let (trect, _) = ui.allocate_exact_size(Vec2::new(tw, 40.0), Sense::hover());
+                        let (trect, _) = ui.allocate_exact_size(Vec2::new(tw, 36.0), Sense::hover());
                         let maxchars = (tw / 6.5) as usize;
                         let short: String = title.chars().take(maxchars).collect();
                         let short = if title.chars().count() > maxchars { format!("{short}…") } else { short };
                         let tcol = if self.dark { TEXT_DIM } else { DIM_L };
                         let tjob = LayoutJob::simple(short, FontId::new(13.0, FontFamily::Proportional), tcol, tw);
                         let tg = ui.ctx().fonts_mut(|f| f.layout_job(tjob));
-                        ui.painter().galley(trect.min + Vec2::new(2.0, 12.0), tg, tcol);
+                        ui.painter().galley(trect.min + Vec2::new(2.0, 10.0), tg, tcol);
                     }
                     ui.label(RichText::new(format!("{:.0}%", prog * 100.0)).size(12.5).color(TEXT_DIM))
                         .on_hover_text(format!("{} words into this page", (prog * words_total as f32) as usize));
-                    let wl = format!("{wpm:.0} wpm");
-                    let slider_w = if avail_now > 760.0 { 185.0 } else if avail_now > 560.0 { 140.0 } else { 105.0 };
-                    ui.add_sized(Vec2::new(slider_w, 32.0), egui::Slider::new(&mut wpm, 60.0..=420.0).text(wl))
+                    let slider_w = if avail_now > 760.0 { 170.0 } else if avail_now > 560.0 { 120.0 } else { 84.0 };
+                    ui.add_sized(Vec2::new(slider_w, 32.0), egui::Slider::new(&mut wpm, 60.0..=420.0).show_value(false))
                         .on_hover_text("Reading speed");
+                    ui.label(RichText::new(format!("{wpm:.0} wpm")).size(12.5).color(TEXT_DIM))
+                        .on_hover_text("Focus words per minute");
                     if self.tts_available && !self.voices.is_empty() {
                         let cur_label = self.voices[self.voice_idx].1.split('·').next().unwrap_or("Voice").trim().to_string();
                         let mut chosen: Option<usize> = None;
-                        ui.menu_button(RichText::new(format!("🎙 {cur_label} ▾")).size(13.0), |ui| {
-                            ui.label(RichText::new("Offline narrator voice").size(12.0).color(TEXT_FAINT));
+                        ui.menu_button(RichText::new(format!("{cur_label} ▾")).size(13.0), |ui| {
+                            ui.label(RichText::new("On-device AI voices — tiny neural models, male & female, fully offline").size(12.0).color(TEXT_FAINT));
                             for (i, (_, label, _)) in self.voices.iter().enumerate() {
                                 let mark = if i == self.voice_idx { "● " } else { "○ " };
                                 if ui.button(RichText::new(format!("{mark}{label}")).size(13.0)).clicked() { chosen = Some(i); }
                             }
-                        }).response.on_hover_text("Choose narrator voice (all offline, tiny models)");
+                        }).response.on_hover_text("Choose AI narrator voice (tiny local neural models — Ryan ♂ / Lily ♀, no cloud, no robotic TTS)");
                         if let Some(i) = chosen { self.set_voice(i); }
                     }
                     let v_enabled = self.tts_available;
-                    let v_lbl = if self.voice_on { "🔊 Voice" } else { "🔇 Voice" };
-                    let v_btn = egui::Button::new(RichText::new(v_lbl).size(13.0).color(if v_enabled { if self.voice_on { RED_SOFT } else { TEXT } } else { TEXT_FAINT }))
-                        .fill(if self.voice_on { RED.gamma_multiply(0.25) } else { Color32::TRANSPARENT });
-                    let v_tip = if v_enabled { "Human offline narration (Piper) synced to the lit word — V" } else { "Offline voice (Piper) not installed in tts/" };
+                    let v_btn = egui::Button::new(RichText::new("Voice").size(13.0).color(if v_enabled { if self.voice_on { RED_SOFT } else { TEXT } } else { TEXT_FAINT }))
+                        .fill(if self.voice_on { RED.gamma_multiply(0.28) } else { glass(if self.dark { 0.10 } else { 0.08 }) })
+                        .corner_radius(CornerRadius::same(255));
+                    let v_tip = if v_enabled { "Human-like AI narration (tiny local neural voice) synced to the lit word — V" } else { "AI voice models not installed in tts/" };
                     if ui.add(v_btn).on_hover_text(v_tip).clicked() { self.toggle_voice(); }
                     let dim_lbl = if avail_now > 760.0 { if self.dim { "◎ focused" } else { "◎ focus" } } else { "◎" };
-                    if ui.button(RichText::new(dim_lbl).size(13.0)).on_hover_text("Dim everything but the focus block (F)").clicked() {
+                    let dim_btn = egui::Button::new(RichText::new(dim_lbl).size(13.0).color(if self.dim { RED_SOFT } else { TEXT }))
+                        .fill(if self.dim { RED.gamma_multiply(0.28) } else { glass(if self.dark { 0.10 } else { 0.08 }) })
+                        .corner_radius(CornerRadius::same(255));
+                    if ui.add(dim_btn).on_hover_text("Dim everything but the focus block (F)").clicked() {
                         self.dim = !self.dim;
                     }
-                    if ui.button(RichText::new("A−").size(14.0)).on_hover_text("Smaller text (−)").clicked() { font_delta = -1; }
-                    if ui.button(RichText::new("A+").size(14.0)).on_hover_text("Bigger text (+)").clicked() { font_delta = 1; }
+                    let ghost = |ui: &mut egui::Ui, label: &str, tip: &str| {
+                        let btn = egui::Button::new(RichText::new(label).size(14.0).color(txt_c))
+                            .fill(gf)
+                            .corner_radius(CornerRadius::same(255));
+                        ui.add_sized(Vec2::new(32.0, 32.0), btn).on_hover_text(tip).clicked()
+                    };
+                    if avail_now > 640.0 {
+                        if ghost(ui, "A−", "Smaller text (−)") { font_delta = -1; }
+                        if ghost(ui, "A+", "Bigger text (+)") { font_delta = 1; }
+                    }
                     if avail_now > 760.0 {
                         ui.separator();
                         if b(ui, "«", "Previous chapter ([)") { chap_step = -1; }
@@ -2048,10 +2067,11 @@ impl App {
 
 fn i_key_v(ctx: &egui::Context) -> bool { ctx.input(|i| i.key_pressed(Key::V)) }
 fn voice_label(stem: &str) -> String {
-    if stem.contains("ryan") { "Ryan · warm, most human ⭐".into() }
-    else if stem.contains("lessac") { "Lessac · fast & light".into() }
-    else if stem.contains("amy") { "Amy · clear female".into() }
-    else if stem.contains("alan") { "Alan · British".into() }
+    if stem.contains("ryan") { "Ryan · male · warm, most human ⭐".into() }
+    else if stem.contains("ljspeech") { "Lily · female · clear & human".into() }
+    else if stem.contains("lessac") { "Lessac · female · fast & light".into() }
+    else if stem.contains("amy") { "Amy · female · clear".into() }
+    else if stem.contains("alan") { "Alan · male · British".into() }
     else { stem.trim_start_matches("en_US-").trim_start_matches("en_GB-").replace('-', " · ").into() }
 }
 fn glyph_rects_of(galley: &egui::Galley, origin: egui::Pos2) -> Vec<Rect> {
