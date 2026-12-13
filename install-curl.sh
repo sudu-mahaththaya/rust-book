@@ -16,7 +16,8 @@ if [ -z "$URL" ]; then
     | grep -o 'https://[^"]*linux-x86_64\.tar\.gz' | head -n1 || true)"
 fi
 [ -n "$URL" ] || { echo "error: could not find a release tarball (offline?). Try: git clone https://github.com/$REPO && ./install.sh --with-data" >&2; exit 1; }
-TMP="$(mktemp -d)"
+BASE_TMP="${TMPDIR:-$HOME/.cache/rust-book}"; mkdir -p "$BASE_TMP"
+TMP="$(mktemp -d -p "$BASE_TMP")"
 trap 'rm -rf "$TMP"' EXIT
 echo "==> Downloading $URL"
 curl -fL --progress-bar -o "$TMP/pkg.tar.gz" "$URL"
