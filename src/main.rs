@@ -618,6 +618,150 @@ struct App {
     ready_next: Option<ReadySent>,
     cur_sent: Option<SentPlay>,
     speech_driving: bool,
+    // self-update + toasts + search cache
+    upd: Upd,
+    upd_rx: Option<mpsc::Receiver<UpdMsg>>,
+    upd_manual: bool,
+    upd_dismissed: String,
+    toast: Option<(String, Instant)>,
+    search_q: String,
+    search_hits: Vec<(String, String, PathBuf, String)>,
+}
+
+
+// ---------------------------------------------------------------- self-update
+#[derive(Clone)]
+enum Upd {
+    Idle,
+    Checking,
+    Downloading,
+    Available { ver: String, url: String },
+    Ready,
+    UpToDate,
+    Failed(String),
+}
+#[derive(Clone, Copy, PartialEq)]
+enum UpdChip { Check, Download, Restart, Spinner }
+enum UpdMsg {
+    Check(Result<(String, String), String>),
+    Downloaded(Result<PathBuf, String>),
+}
+
+fn ver_tuple(s: &str) -> Vec<i64> {
+    s.trim().trim_start_matches('v')
+        .split('.')
+        .map(|part| {
+            let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<i64>().unwrap_or(0)
+        })
+        .collect()
+}
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    let (a, b) = (ver_tuple(latest), ver_tuple(current));
+    let n = a.len().max(b.len());
+    for i in 0..n {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y { return x > y; }
+    }
+    false
+}
+fn json_string_after(s: &str, key: &str) -> Option<String> {
+    let idx = s.find(&format!("\"{key}\""))?;
+    let rest = &s[idx + key.len() + 2..];
+    let q1 = rest.find('"')?;
+    let q2 = rest[q1 + 1..].find('"')?;
+    Some(rest[q1 + 1..q1 + 1 + q2].to_string())
+}
+fn json_strings_after(s: &str, key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = s[from..].find(&format!("\"{key}\"")) {
+        let idx = from + rel;
+        if let Some(v) = json_string_after(&s[idx..], key) { out.push(v); }
+        from = idx + key.len() + 2;
+    }
+    out
+}
+fn curl_get_text(url: &str) -> Result<String, String> {
+    if !find_in_path("curl") { return Err("curl not found".into()); }
+    let out = std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "20", url])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() { return Err(format!("curl failed ({})", out.status)); }
+    String::from_utf8(out.stdout).map_err(|e| e.to_string())
+}
+/// (latest_version, tarball_url) from the GitHub releases API (or RUSTBOOK_UPDATE_API override).
+fn latest_release() -> Result<(String, String), String> {
+    let api = std::env::var("RUSTBOOK_UPDATE_API")
+        .unwrap_or_else(|_| "https://api.github.com/repos/sudu-mahaththaya/rust-book/releases/latest".into());
+    let body = curl_get_text(&api)?;
+    let tag = json_string_after(&body, "tag_name").ok_or("no tag_name in release response")?;
+    let url = json_strings_after(&body, "browser_download_url").into_iter()
+        .find(|u| u.contains("linux-x86_64.tar.gz"))
+        .ok_or("no linux tarball asset in release")?;
+    Ok((tag, url))
+}
+fn update_cache_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(|| PathBuf::from(".cache"));
+    base.join("rust-book").join("update")
+}
+fn find_named_file(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    if depth == 0 { return None; }
+    for e in std::fs::read_dir(dir).ok()? {
+        let e = e.ok()?;
+        let p = e.path();
+        if p.is_file() && p.file_name().is_some_and(|n| n == name) { return Some(p); }
+        if p.is_dir() {
+            if let Some(x) = find_named_file(&p, name, depth - 1) { return Some(x); }
+        }
+    }
+    None
+}
+fn download_and_stage(url: &str) -> Result<PathBuf, String> {
+    let dir = update_cache_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let pkg = dir.join("pkg.tar.gz");
+    let _ = std::fs::remove_file(&pkg);
+    if !find_in_path("curl") { return Err("curl not found".into()); }
+    let st = std::process::Command::new("curl").args(["-fL", "--progress-bar", "-o"]).arg(&pkg).arg(url)
+        .status().map_err(|e| e.to_string())?;
+    if !st.success() { return Err(format!("download failed ({st})")); }
+    let extract = dir.join("extract");
+    let _ = std::fs::remove_dir_all(&extract);
+    std::fs::create_dir_all(&extract).map_err(|e| e.to_string())?;
+    let st = std::process::Command::new("tar").args(["-xzf"]).arg(&pkg).arg("-C").arg(&extract)
+        .status().map_err(|e| e.to_string())?;
+    if !st.success() { return Err("extracting the update failed".into()); }
+    find_named_file(&extract, "rust-book", 4).ok_or_else(|| "rust-book binary not found in tarball".to_string())
+}
+fn replace_exe(staged: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let tmp = exe.with_extension("update-new");
+    std::fs::copy(staged, &tmp).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+    }
+    std::fs::rename(&tmp, &exe).map_err(|e| e.to_string())
+}
+fn cli_update() -> Result<(), String> {
+    let cur = env!("CARGO_PKG_VERSION");
+    println!("Checking for RustBook updates…");
+    let (ver, url) = latest_release()?;
+    if !is_newer_version(&ver, cur) {
+        println!("✓ RustBook {cur} is up to date (latest release: {ver}).");
+        return Ok(());
+    }
+    println!("⬆ RustBook {ver} available — downloading…");
+    let staged = download_and_stage(&url)?;
+    replace_exe(&staged)?;
+    println!("✅ Updated to {ver}. Restart RustBook to finish: rust-book");
+    Ok(())
 }
 
 impl App {
@@ -680,6 +824,13 @@ impl App {
             ready_next: None,
             cur_sent: None,
             speech_driving: false,
+            upd: Upd::Idle,
+            upd_rx: None,
+            upd_manual: false,
+            upd_dismissed: String::new(),
+            toast: None,
+            search_q: String::new(),
+            search_hits: Vec::new(),
         };
         apply_visuals(&cc.egui_ctx, dark);
         let mut app = app;
@@ -1042,6 +1193,7 @@ impl App {
         self.cancel_speech();
         self.voice_idx = idx;
         self.persist();
+        self.toast(format!("🎙 {}", self.voices[idx].1));
         if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
             eprintln!("[voice] model -> {}", self.voices[idx].0);
         }
@@ -1054,6 +1206,8 @@ impl App {
         } else {
             self.bookmarks.push(bm);
         }
+        let added = self.is_bookmarked();
+        self.toast(if added { "★ Bookmarked" } else { "Bookmark removed" });
         self.persist();
     }
     fn is_bookmarked(&self) -> bool {
@@ -1107,16 +1261,99 @@ impl App {
     fn chapter_jump(&mut self, dir: i32) {
         let Some(page) = &self.page else { return };
         let cur = page.path.clone();
-        for book in self.index.books.clone() {
+        let mut target: Option<(PathBuf, String)> = None;
+        for book in &self.index.books {
             if let Some(i) = book.chapters.iter().position(|c| book.root.join(&c.path) == cur) {
                 let j = i as i32 + dir;
                 if j >= 0 && (j as usize) < book.chapters.len() {
                     let c = &book.chapters[j as usize];
-                    let (p, title) = (book.root.join(&c.path), c.title.trim().to_string());
-                    self.open_path(p, &title);
+                    target = Some((book.root.join(&c.path), c.title.trim().to_string()));
                 }
-                return;
+                break;
             }
+        }
+        if let Some((p, title)) = target { self.open_path(p, &title); }
+    }
+    fn toast(&mut self, msg: impl Into<String>) {
+        self.toast = Some((msg.into(), Instant::now()));
+    }
+
+    fn start_update_check(&mut self, manual: bool) {
+        if self.upd_rx.is_some() { return; }
+        self.upd = Upd::Checking;
+        self.upd_manual = manual;
+        let (tx, rx) = mpsc::channel();
+        self.upd_rx = Some(rx);
+        std::thread::spawn(move || { let _ = tx.send(UpdMsg::Check(latest_release())); });
+    }
+
+    fn start_update_download(&mut self, url: String) {
+        if self.upd_rx.is_some() { return; }
+        self.upd = Upd::Downloading;
+        let (tx, rx) = mpsc::channel();
+        self.upd_rx = Some(rx);
+        std::thread::spawn(move || { let _ = tx.send(UpdMsg::Downloaded(download_and_stage(&url))); });
+    }
+
+    fn on_update_chip(&mut self) {
+        match self.upd.clone() {
+            Upd::Idle | Upd::UpToDate | Upd::Failed(_) => self.start_update_check(true),
+            Upd::Available { url, .. } => self.start_update_download(url),
+            Upd::Ready => self.restart_app(),
+            Upd::Checking | Upd::Downloading => {}
+        }
+    }
+
+    fn restart_app(&mut self) {
+        if let Ok(exe) = std::env::current_exe() {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            let _ = std::process::Command::new(exe).args(&args).spawn();
+        }
+        std::process::exit(0);
+    }
+
+    fn poll_updates(&mut self) {
+        let mut msgs = Vec::new();
+        if let Some(rx) = &self.upd_rx {
+            while let Ok(m) = rx.try_recv() { msgs.push(m); }
+        }
+        for m in msgs {
+            match m {
+                UpdMsg::Check(Ok((ver, url))) => {
+                    if is_newer_version(&ver, env!("CARGO_PKG_VERSION")) {
+                        self.toast(format!("⬆ RustBook {ver} is available — tap the ⬆ button to update"));
+                        self.upd = Upd::Available { ver, url };
+                    } else {
+                        self.upd = Upd::UpToDate;
+                        if self.upd_manual {
+                            self.toast(format!("✓ You're up to date (v{})", env!("CARGO_PKG_VERSION")));
+                        }
+                    }
+                }
+                UpdMsg::Check(Err(e)) => {
+                    self.upd = Upd::Failed(e.clone());
+                    if self.upd_manual { self.toast(format!("✕ Update check failed: {e}")); }
+                }
+                UpdMsg::Downloaded(Ok(staged)) => {
+                    match replace_exe(&staged) {
+                        Ok(()) => {
+                            self.upd = Upd::Ready;
+                            self.toast("✅ Update installed — restart RustBook to finish");
+                        }
+                        Err(e) => {
+                            self.upd = Upd::Failed(e.clone());
+                            self.toast(format!("✕ Could not install update: {e}"));
+                        }
+                    }
+                }
+                UpdMsg::Downloaded(Err(e)) => {
+                    self.upd = Upd::Failed(e.clone());
+                    self.toast(format!("✕ Update failed: {e}"));
+                }
+            }
+        }
+        if !matches!(self.upd, Upd::Checking | Upd::Downloading) {
+            self.upd_rx = None;
         }
     }
 
@@ -1403,7 +1640,7 @@ impl App {
         let mut seek: Option<f32> = None;
         let mut chap_step: i32 = 0;
         Frame::new()
-            .fill(if self.dark { MENU } else { SURFACE_L })
+            .fill(glass_fill(self.dark, 205)).shadow(egui::epaint::Shadow { offset: [0, -6], blur: 24, spread: 0, color: Color32::from_black_alpha(90) })
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -1415,6 +1652,11 @@ impl App {
                 painter.rect_filled(pr, 4.0, glass(if self.dark { 0.16 } else { 0.12 }));
                 let fill = Rect::from_min_max(pr.min, egui::pos2(pr.min.x + pr.width() * prog, pr.max.y));
                 painter.rect_filled(fill, 4.0, RED);
+                if prog > 0.0 {
+                    let head = egui::pos2(pr.min.x + pr.width() * prog, pr.center().y);
+                    painter.circle_filled(head, 5.0, RED);
+                    painter.circle_filled(head, 2.2, Color32::WHITE);
+                }
                 if presp.clicked() {
                     if let Some(p) = presp.interact_pointer_pos() {
                         seek = Some(((p.x - pr.min.x) / pr.width()).clamp(0.0, 1.0));
@@ -1639,34 +1881,43 @@ impl App {
             }
             if !q.is_empty() {
                 if ui.label(RichText::new(format!("🔎 “{q}”")).color(TEXT_DIM).size(13.0)).clicked() {}
-                let mut hits: Vec<(String, String, PathBuf, String)> = Vec::new(); // book, title, path, snippet
-                for book in &self.index.books {
-                    for c in &book.chapters {
-                        if hits.len() >= 40 { break; }
-                        if c.title.to_lowercase().contains(&q) {
-                            hits.push((book.title.clone(), c.title.trim().into(), book.root.join(&c.path), String::new()));
+                if self.search_q != q {
+                    let t0 = Instant::now();
+                    let mut hits: Vec<(String, String, PathBuf, String)> = Vec::new();
+                    for book in &self.index.books {
+                        for c in &book.chapters {
+                            if hits.len() >= 40 { break; }
+                            if c.title.to_lowercase().contains(&q) {
+                                hits.push((book.title.clone(), c.title.trim().into(), book.root.join(&c.path), String::new()));
+                            }
                         }
                     }
-                }
-                let texts = self.texts().clone();
-                'outer: for book in &self.index.books {
-                    if book.kind != "book" { continue; }
-                    let Some(pages) = texts.get(&book.id) else { continue };
-                    for (rel, text) in pages {
-                        if hits.len() >= 60 { break 'outer; }
-                        let low = text.to_lowercase();
-                        if let Some(i) = low.find(&q) {
-                            let title = book
-                                .chapters
-                                .iter()
-                                .find(|c| c.path == *rel)
-                                .map(|c| c.title.trim().to_string())
-                                .unwrap_or_else(|| rel.clone());
-                            let snip = text.get(i.saturating_sub(60)..(i + 110).min(text.len())).unwrap_or("").to_string();
-                            hits.push((book.title.clone(), title, book.root.join(rel), snip));
+                    let texts = self.texts().clone();
+                    'outer: for book in &self.index.books {
+                        if book.kind != "book" { continue; }
+                        let Some(pages) = texts.get(&book.id) else { continue };
+                        for (rel, text) in pages {
+                            if hits.len() >= 60 { break 'outer; }
+                            let low = text.to_lowercase();
+                            if let Some(i) = low.find(&q) {
+                                let title = book
+                                    .chapters
+                                    .iter()
+                                    .find(|c| c.path == *rel)
+                                    .map(|c| c.title.trim().to_string())
+                                    .unwrap_or_else(|| rel.clone());
+                                let snip = text.get(i.saturating_sub(60)..(i + 110).min(text.len())).unwrap_or("").to_string();
+                                hits.push((book.title.clone(), title, book.root.join(rel), snip));
+                            }
                         }
                     }
+                    if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+                        eprintln!("[search] {:?} -> {} hits in {:?}", q, hits.len(), t0.elapsed());
+                    }
+                    self.search_hits = hits;
+                    self.search_q = q.clone();
                 }
+                let hits = self.search_hits.clone();
                 if hits.is_empty() {
                     ui.label(RichText::new("No hits — std/core use their own search box on the page.").color(TEXT_FAINT).size(12.0));
                 }
@@ -1762,6 +2013,38 @@ impl App {
                             if let Some(x) = self.random_chapter() { open = Some(x); }
                         }
                     });
+                    let upd_now = self.upd.clone();
+                    match &upd_now {
+                        Upd::Available { ver, url } if self.upd_dismissed != *ver => {
+                            ui.add_space(8.0);
+                            Frame::new()
+                                .fill(if self.dark { Color32::from_white_alpha(14) } else { Color32::WHITE })
+                                .stroke(Stroke::new(1.0, RED.gamma_multiply(0.7)))
+                                .corner_radius(CornerRadius::same(16))
+                                .inner_margin(egui::Margin::same(12))
+                                .show(ui, |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(RichText::new(format!("🎉 RustBook {ver} is available")).size(14.0).strong());
+                                        let b = egui::Button::new(RichText::new("⬆ Update now").size(13.0).strong().color(Color32::WHITE))
+                                            .fill(RED).corner_radius(CornerRadius::same(255));
+                                        if ui.add(b).clicked() { self.start_update_download(url.clone()); }
+                                        if ui.button(RichText::new("Later").size(13.0)).clicked() { self.upd_dismissed = ver.clone(); }
+                                    });
+                                });
+                        }
+                        Upd::Ready => {
+                            ui.add_space(8.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("✅ Update installed —").size(14.0).strong());
+                                let b = egui::Button::new(RichText::new("↻ Restart RustBook").size(13.0).strong().color(Color32::WHITE))
+                                    .fill(RED).corner_radius(CornerRadius::same(255));
+                                if ui.add(b).clicked() { self.restart_app(); }
+                            });
+                        }
+                        Upd::Checking => { ui.add_space(6.0); ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new("Checking for updates…").size(12.0).color(TEXT_FAINT)); }); }
+                        Upd::Downloading => { ui.add_space(6.0); ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new("Downloading update…").size(12.0).color(TEXT_FAINT)); }); }
+                        _ => {}
+                    }
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.set_max_width(avail_w);
@@ -1985,9 +2268,20 @@ impl eframe::App for App {
             }
         }
         self.handle_keys(&ctx);
+        self.poll_updates();
         self.update_speech();
         if self.playing && self.voice_on { ctx.request_repaint_after(Duration::from_millis(30)); }
 
+        let (chip_label, chip_tip, chip_action) = match &self.upd {
+            Upd::Idle => ("⬆".to_string(), "Check for updates".to_string(), UpdChip::Check),
+            Upd::UpToDate => ("✓".to_string(), "You're up to date — click to check again".to_string(), UpdChip::Check),
+            Upd::Failed(e) => ("⬆".to_string(), format!("Update check failed: {e} — click to retry"), UpdChip::Check),
+            Upd::Available { ver, .. } => (format!("⬆ {ver}"), "Update available — click to install".to_string(), UpdChip::Download),
+            Upd::Ready => ("↻ Restart".to_string(), "Update installed — click to restart RustBook".to_string(), UpdChip::Restart),
+            Upd::Checking => ("…".to_string(), "Checking for updates…".to_string(), UpdChip::Spinner),
+            Upd::Downloading => ("…".to_string(), "Downloading update…".to_string(), UpdChip::Spinner),
+        };
+        let mut upd_click = false;
         // top bar (ytm-rs style: slim, centred search, pill controls)
         egui::Panel::top("topbar")
             .frame(Frame::new().fill(glass_fill(self.dark, 215)).inner_margin(egui::Margin::symmetric(10, 6)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(70) }))
@@ -2012,6 +2306,17 @@ impl eframe::App for App {
                         self.show_sidebar = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        match chip_action {
+                            UpdChip::Spinner => { ui.spinner(); ui.label(RichText::new(&chip_label).size(13.0).color(TEXT_DIM)); }
+                            UpdChip::Download | UpdChip::Restart => {
+                                let b = egui::Button::new(RichText::new(&chip_label).size(13.0).strong().color(Color32::WHITE))
+                                    .fill(RED).corner_radius(CornerRadius::same(255));
+                                if ui.add(b).on_hover_text(chip_tip.clone()).clicked() { upd_click = true; }
+                            }
+                            UpdChip::Check => {
+                                if ui.button(RichText::new(&chip_label).size(14.0)).on_hover_text(chip_tip.clone()).clicked() { upd_click = true; }
+                            }
+                        }
                         let theme = if self.dark { "☀" } else { "☾" };
                         if ui.button(RichText::new(theme).size(15.0)).on_hover_text("Light / dark").clicked() {
                             self.dark = !self.dark;
@@ -2039,6 +2344,28 @@ impl eframe::App for App {
                     });
                 });
             });
+
+        if upd_click { self.on_update_chip(); }
+
+        // toast (auto-dismissing pill above the player bar)
+        let toast_msg = match &self.toast {
+            Some((m, at)) if at.elapsed() < Duration::from_secs(4) => Some(m.clone()),
+            Some(_) => { self.toast = None; None }
+            None => None,
+        };
+        if let Some(msg) = toast_msg {
+            egui::Area::new(egui::Id::NULL.with("toast"))
+                .anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -64.0))
+                .order(egui::Order::Foreground)
+                .show(&ctx, |ui| {
+                    Frame::new()
+                        .fill(glass_fill(self.dark, 238))
+                        .stroke(Stroke::new(1.0, if self.dark { Color32::from_white_alpha(40) } else { Color32::from_rgba_unmultiplied(30, 20, 40, 30) }))
+                        .corner_radius(CornerRadius::same(255))
+                        .inner_margin(egui::Margin::symmetric(14, 7))
+                        .show(ui, |ui| { ui.label(RichText::new(msg).size(13.0)); });
+                });
+        }
 
         if self.show_sidebar {
             egui::Panel::left("sidebar")
@@ -2109,6 +2436,7 @@ fn print_help() {
     println!("OPTIONS:");
     println!("  -h, --help       Show this help");
     println!("  -V, --version    Show version");
+    println!("  --update         Download and install the latest release, then exit");
     println!();
     println!("ARGS:");
     println!("  PAGE.html        Open this HTML page at startup (e.g. a chapter file)");
@@ -2116,6 +2444,8 @@ fn print_help() {
     println!("ENV:");
     println!("  RUSTBOOK_HOME    Override the data directory (default: install share dir / checkout)");
     println!("  RUSTBOOK_OPEN    Open this page at startup (same as positional arg)");
+    println!("  RUSTBOOK_NO_UPDATE_CHECK  Disable the background update check at startup");
+    println!("  RUSTBOOK_UPDATE_API       Release-API URL used by the updater (mirror/testing)");
 }
 
 fn main() -> eframe::Result {
@@ -2125,6 +2455,12 @@ fn main() -> eframe::Result {
         match a.as_str() {
             "-h" | "--help" => { print_help(); return Ok(()); }
             "-V" | "--version" => { println!("rust-book {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
+            "--update" => {
+                match cli_update() {
+                    Ok(()) => return Ok(()),
+                    Err(e) => { eprintln!("rust-book: update failed: {e}"); return Ok(()); }
+                }
+            }
             s if s.starts_with('-') => eprintln!("rust-book: unknown option {s} (try --help)"),
             s => positional = Some(PathBuf::from(s)),
         }
@@ -2141,6 +2477,9 @@ fn main() -> eframe::Result {
         opts,
         Box::new(move |cc| {
             let mut app = App::new(cc);
+            if std::env::var_os("RUSTBOOK_NO_UPDATE_CHECK").is_none() {
+                app.start_update_check(false);
+            }
             if let Some(p) = &positional {
                 app.open_path(p.clone(), "");
             } else if let Ok(p) = std::env::var("RUSTBOOK_OPEN") {
@@ -2175,6 +2514,24 @@ mod tests {
         let raw = "/home/x/.cache/rust-book/tmp.ABC/repo/library/html/nomicon";
         let got = resolve_book_root(std::path::Path::new("/home/x/.local/share/rust-book"), std::path::Path::new(raw));
         assert_eq!(got, PathBuf::from("/home/x/.local/share/rust-book/library/html/nomicon"));
+    }
+
+    #[test]
+    fn version_compare() {
+        assert!(is_newer_version("v1.0.5", "1.0.4"));
+        assert!(is_newer_version("2.0.0", "1.9.9"));
+        assert!(!is_newer_version("v1.0.4", "1.0.4"));
+        assert!(!is_newer_version("1.0.3", "1.0.4"));
+        assert!(is_newer_version("v1.1", "1.0.9"));
+    }
+
+    #[test]
+    fn json_extract() {
+        let s = r#"{"tag_name":"v1.2.3","assets":[{"browser_download_url":"https://x/a.zip"},{"browser_download_url":"https://x/rust-book-v1-linux-x86_64.tar.gz"}]}"#;
+        assert_eq!(json_string_after(s, "tag_name").unwrap(), "v1.2.3");
+        let urls = json_strings_after(s, "browser_download_url");
+        assert_eq!(urls.len(), 2);
+        assert!(urls[1].contains("linux-x86_64"));
     }
 
     #[test]

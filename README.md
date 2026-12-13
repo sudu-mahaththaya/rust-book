@@ -27,7 +27,7 @@ The complete Rust documentation lives on this machine — **no network needed**:
   Index, Unstable Book, Style Guide, Clippy, rustdoc Book
 
 
-**Contents:** [Install](#install-easy-native) · [How reading works](#focus-reading--one-simple-method) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Updating the library](#update-the-library) · [Project layout](#layout) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+**Contents:** [Install](#install-easy-native) · [How reading works](#focus-reading--one-simple-method) · [Features](#features) · [Updating](#updating) · [Troubleshooting](#troubleshooting) · [Updating the library](#update-the-library) · [Project layout](#layout) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ![Reading with focus word + voice](assets/screenshots/reading.png)
 ![Library home](assets/screenshots/library.png)
@@ -112,6 +112,7 @@ Command line:
 rust-book --version        # print version
 rust-book --help           # usage
 rust-book chapter.html     # open a specific page at startup
+rust-book --update         # download + install the latest release
 ```
 
 ## Update the library
@@ -124,6 +125,17 @@ rustup update                           # rustup docs follow automatically (live
 
 Requires: `rustc` + `rust-docs` component, `mdbook` (`cargo install mdbook`)
 for rebuilding books, and on Linux: Wayland/X11 + OpenGL (eframe glow backend).
+
+## Updating
+
+RustBook can update itself — three easy ways:
+
+1. **In the app**: click the ⬆ button in the top bar (or *Update now* in the Home
+   banner when a new version is available). RustBook checks in the background on
+   startup; set `RUSTBOOK_NO_UPDATE_CHECK=1` to turn that off. The app's reading
+   and narration stay fully offline — only this check uses the network.
+2. **Terminal**: `rust-book --update`
+3. **Re-run the installer**: the curl one-liner, or `git pull && ./install.sh` from a checkout.
 
 ## Troubleshooting
 

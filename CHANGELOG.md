@@ -4,6 +4,25 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.5] — 2026-12-13
+
+Easy self-update + speed & polish.
+
+### Added
+- **In-app updater**: background check on startup (disable with `RUSTBOOK_NO_UPDATE_CHECK=1`);
+  top-bar ⬆ button shows state (check / ✓ up to date / ⬆ vX.Y.Z available / ↻ Restart),
+  Home banner offers one-click **Update now** (download → verify → replace → restart)
+- Terminal updater: `rust-book --update`
+- Toast notifications (update results, bookmark add/remove, voice change)
+- Reader progress hairline with glowing head dot; player bar now glass with soft shadow
+
+### Performance
+- Full-text search results are cached per query (only recomputed when the query changes)
+- Chapter navigation no longer clones the whole book index
+
+### Fixed
+- Unit tests added for version comparison and release-response parsing
+
 ## [1.0.4] — 2026-12-13
 
 UI/UX improvements — easier, livelier, less boring.
