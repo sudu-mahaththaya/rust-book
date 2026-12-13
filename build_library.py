@@ -124,7 +124,7 @@ def build_index():
         html_root = OUT / name
         if not html_root.exists(): continue
         books.append({"id": name, "title": title, "blurb": blurb, "kind": "book",
-                      "root": str(html_root), "entry": "index.html",
+                      "root": str(html_root.relative_to(ROOT / "library")), "entry": "index.html",
                       "chapters": chapters_from_summary(name, html_root) or summary_chapters(name, html_root)})
         print(f"  {title}: {len(books[-1]['chapters'])} chapters")
     if SYSROOT_HTML.exists():

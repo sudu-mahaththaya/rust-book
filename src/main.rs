@@ -597,10 +597,30 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let root = project_root();
-        let index: Index = std::fs::read_to_string(root.join("library/index.json"))
+        let mut index: Index = std::fs::read_to_string(root.join("library/index.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or(Index { books: vec![] });
+        // Book roots in index.json may be relative ("html/book") or absolute paths
+        // from the machine/workspace that built the library (fetch-data clone mode
+        // builds in a temp workspace that is deleted afterwards). Normalize both.
+        for book in &mut index.books {
+            if !book.root.is_absolute() {
+                book.root = root.join("library").join(&book.root);
+            } else if !book.root.exists() {
+                let comps: Vec<std::ffi::OsString> = book.root.components().map(|c| c.as_os_str().to_os_string()).collect();
+                if let Some(pos) = comps.iter().position(|c| c == "html") {
+                    let mut rebased = root.join("library");
+                    for c in &comps[pos..] { rebased.push(c); }
+                    book.root = rebased;
+                }
+            }
+        }
+        if std::env::var_os("RUSTBOOK_DEBUG").is_some() {
+            if let Some(b) = index.books.first() {
+                eprintln!("[rustbook] first book root={:?} exists={}", b.root, b.root.exists());
+            }
+        }
         let mut state = load_state();
         let dark = state.dark.unwrap_or(true);
         let app = App {
@@ -691,7 +711,10 @@ impl App {
     }
 
     fn open_path(&mut self, path: PathBuf, title_hint: &str) {
-        let Ok(html) = std::fs::read_to_string(&path) else { return };
+        let Ok(html) = std::fs::read_to_string(&path) else {
+            eprintln!("[rustbook] cannot open {path:?}");
+            return;
+        };
         let title = html
             .split("<title>")
             .nth(1)
