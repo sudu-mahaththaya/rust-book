@@ -545,30 +545,96 @@ fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, Pa
     let (tx_in, rx_in) = mpsc::channel::<(u64, String, f32, PathBuf)>();
     let (tx_out, rx_out) = mpsc::channel::<(u64, PathBuf, f32)>();
     std::thread::spawn(move || {
-        let synth = |model: &Path, text: &str, scale: f32, wav: &Path| -> bool {
-            let scale_s = format!("{scale:.2}");
-            let spawned = Command::new(&piper)
-                .args(["--model"]).arg(model)
-                .args(["--length-scale"]).arg(&scale_s)
-                .args(["--sentence-silence"]).arg("0.35")
-                .args(["--output-file"]).arg(wav)
-                .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
-                .spawn();
-            match spawned {
-                Ok(mut child) => {
-                    if let Some(mut si) = child.stdin.take() { let _ = si.write_all(text.as_bytes()); }
-                    child.wait().map(|s| s.success()).unwrap_or(false) && wav.is_file()
+        use std::io::BufRead;
+        // Persistent Piper processes: the model loads ONCE, then each sentence
+        // streams in on stdin and the finished wav path comes back on stdout.
+        // (Verified against the bundled binary: prints "<path>.wav\n" per sentence
+        // while staying alive.) One process per voice model + length-scale.
+        struct Proc {
+            child: std::process::Child,
+            stdin: std::process::ChildStdin,
+            lines: mpsc::Receiver<String>,
+            scale_s: String,
+        }
+        let out_dir = std::env::temp_dir().join("rustbook-piper-out");
+        let _ = std::fs::create_dir_all(&out_dir);
+        let debug = std::env::var_os("RUSTBOOK_DEBUG").is_some();
+        let mut procs: HashMap<PathBuf, Proc> = HashMap::new();
+
+        fn spawn_proc(piper: &Path, model: &Path, scale_s: &str, out_dir: &Path, debug: bool) -> Option<Proc> {
+            if let Ok(rd) = std::fs::read_dir(out_dir) {
+                for e in rd.flatten() {
+                    if e.path().extension().is_some_and(|x| x == "wav") { let _ = std::fs::remove_file(e.path()); }
                 }
-                Err(_) => false,
             }
-        };
+            let mut child = Command::new(piper)
+                .args(["--model"]).arg(model)
+                .args(["--length-scale"]).arg(scale_s)
+                .args(["--sentence-silence"]).arg("0.35")
+                .current_dir(out_dir)
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+                .spawn().ok()?;
+            if debug { eprintln!("[tts] spawn piper {} scale={}", model.display(), scale_s); }
+            let stdin = child.stdin.take()?;
+            let stdout = child.stdout.take()?;
+            let (tx, rx) = mpsc::channel::<String>();
+            std::thread::spawn(move || {
+                let mut reader = std::io::BufReader::new(stdout);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => { if tx.send(line.clone()).is_err() { break; } }
+                    }
+                }
+            });
+            Some(Proc { child, stdin, lines: rx, scale_s: scale_s.to_string() })
+        }
+
+        fn synth_once(procs: &mut HashMap<PathBuf, Proc>, piper: &Path, out_dir: &Path, debug: bool, model: &Path, text: &str, scale_s: &str, wav: &Path) -> bool {
+            if !model.is_file() { return false; }
+            let need = match procs.get_mut(model) {
+                None => true,
+                Some(pr) => pr.scale_s != scale_s || pr.child.try_wait().map(|s| s.is_some()).unwrap_or(true),
+            };
+            if need {
+                if let Some(mut old) = procs.remove(model) { let _ = old.child.kill(); let _ = old.child.wait(); }
+                match spawn_proc(piper, model, scale_s, out_dir, debug) {
+                    Some(pr) => { procs.insert(model.to_path_buf(), pr); }
+                    None => return false,
+                }
+            }
+            let sent = {
+                let pr = procs.get_mut(model).unwrap();
+                let one_line = text.replace('\n', " ");
+                pr.stdin.write_all(one_line.as_bytes()).is_ok() && pr.stdin.write_all(b"\n").is_ok()
+            };
+            let mut ok = false;
+            if sent {
+                let pr = procs.get_mut(model).unwrap();
+                if let Ok(path_line) = pr.lines.recv_timeout(Duration::from_secs(20)) {
+                    let src = PathBuf::from(path_line.trim().to_string());
+                    if src.is_file() {
+                        if std::fs::rename(&src, wav).is_err() { let _ = std::fs::copy(&src, wav); }
+                        ok = wav.is_file() && wav_duration(wav) > 0.0;
+                    }
+                }
+            }
+            if !ok {
+                if let Some(mut dead) = procs.remove(model) { let _ = dead.child.kill(); let _ = dead.child.wait(); }
+            }
+            ok
+        }
+
         while let Ok((id, text, scale, model)) = rx_in.recv() {
             let wav = std::env::temp_dir().join(format!("rustbook-tts-{id}.wav"));
+            let scale_s = format!("{scale:.2}");
             // chosen voice first, then the other top voice — never stall on a crash
-            let mut ok = synth(&model, &text, scale, &wav);
+            let mut ok = synth_once(&mut procs, &piper, &out_dir, debug, &model, &text, &scale_s, &wav);
             if !ok {
                 for fb in &fallbacks {
-                    if fb != &model && fb.is_file() && synth(fb, &text, scale, &wav) { ok = true; break; }
+                    if fb != &model && synth_once(&mut procs, &piper, &out_dir, debug, fb, &text, &scale_s, &wav) { ok = true; break; }
                 }
             }
             if ok {
@@ -578,6 +644,7 @@ fn spawn_tts_worker(root: PathBuf) -> Option<(mpsc::Sender<(u64, String, f32, Pa
             // on total failure: send nothing; app-side watchdog advances silently (see update_speech)
             else if tx_out.send((id, PathBuf::new(), 0.0)).is_err() { break; }
         }
+        for (_, mut pr) in procs { let _ = pr.child.kill(); let _ = pr.child.wait(); }
     });
     Some((tx_in, Arc::new(Mutex::new(rx_out))))
 }
@@ -608,6 +675,7 @@ struct App {
     height_key: (u32, u32, bool),
     search_lower: Option<HashMap<String, String>>,
     last_state_json: Option<String>,
+    show_help: bool,
     line_y: f32,
     prev_offset: f32,
     saved_pos: HashMap<PathBuf, usize>,
@@ -981,6 +1049,7 @@ impl App {
             height_key: (0, 0, false),
             search_lower: None,
             last_state_json: None,
+            show_help: std::env::var_os("RUSTBOOK_HELP").is_some(),
             line_y: 0.0,
             prev_offset: -1.0,
             saved_pos,
@@ -2545,6 +2614,11 @@ impl App {
             self.toggle_bookmark();
             return;
         }
+        let quest = ctx.input(|i| i.key_pressed(Key::Questionmark) || (i.modifiers.shift && i.key_pressed(Key::Slash)));
+        if quest && !editing {
+            self.show_help = !self.show_help;
+            return;
+        }
         if slash && !editing {
             ctx.memory_mut(|m| m.request_focus(egui::Id::NULL.with("top-search")));
             return;
@@ -2584,7 +2658,9 @@ impl App {
             return;
         }
         if esc {
-            if self.zen {
+            if self.show_help {
+                self.show_help = false;
+            } else if self.zen {
                 self.toggle_zen(ctx);
             } else if self.playing {
                 self.toggle_play();
@@ -2747,6 +2823,9 @@ let lb = if self.liquid {
                                 self.persist();
                             }
                         }
+                        if ui.button(RichText::new("?").size(15.0).strong()).on_hover_text("Keyboard shortcuts (?)").clicked() {
+                            self.show_help = !self.show_help;
+                        }
                         if ui.button(RichText::new("⛶").size(15.0)).on_hover_text("Focus mode — fullscreen, text only (F11)").clicked() {
                             let c = ui.ctx().clone();
                             self.toggle_zen(&c);
@@ -2826,6 +2905,42 @@ let lb = if self.liquid {
                     Screen::Reader => self.reader(ui),
                 }
             });
+
+        if self.show_help {
+            egui::Window::new("⌨ Keyboard shortcuts")
+                .open(&mut self.show_help)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ui.ctx(), |ui| {
+                    ui.set_max_width(430.0);
+                    let rows: &[(&str, &str)] = &[
+                        ("Space", "Play / pause the moving focus word (on Home: continue reading)"),
+                        ("← →", "Move focus word · with Shift: 10 words"),
+                        ("↑ ↓", "Previous / next paragraph"),
+                        ("[ ]", "Previous / next chapter"),
+                        ("Click word / scroll", "Jump the focus to that word / line"),
+                        ("V", "Voice on/off — Ryan ♂ or Lily ♀ AI narrator"),
+                        ("F", "Dim everything but the focus block"),
+                        ("F11", "Zen fullscreen — only the text"),
+                        ("+ −", "Font size"),
+                        ("/  or  Ctrl+K", "Search chapters & full text"),
+                        ("Ctrl+D", "Bookmark this page"),
+                        ("?", "This help"),
+                        ("Esc", "Close help · pause · exit zen · back to library"),
+                    ];
+                    egui::Grid::new("help-grid").num_columns(2).spacing([14.0, 5.0]).show(ui, |ui| {
+                        for (k, desc) in rows {
+                            ui.label(RichText::new(*k).strong().size(13.5).color(RED_SOFT));
+                            ui.label(RichText::new(*desc).size(13.5));
+                            ui.end_row();
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Player bar: transport · speed · voice picker · Voice · focus · A−/A+ · chapters. Everything works fully offline.")
+                        .size(12.0).color(TEXT_DIM));
+                });
+        }
 
         // remember position when leaving a page / periodically while reading
         if let Some(p) = &self.page {

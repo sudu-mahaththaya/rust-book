@@ -4,6 +4,22 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.13] — 2026-12-13
+
+Instant voice seeks and a shortcut help panel.
+
+### Added
+- ⌨ **Shortcut help** (`?` key or the ? top-bar button): every key listed
+  in one centered panel; Esc layered so it closes help first, then pauses,
+  exits zen, and returns to the library
+
+### Changed
+- 🎧 **Persistent voice process**: the AI model now loads once and stays
+  warm — sentence hops, paragraph jumps and chapter changes synthesize
+  immediately instead of reloading the 116 MB model every sentence
+  (verified: one Piper process per session instead of one per sentence).
+  Long-running play was already gapless via prefetch and stays that way
+
 ## [1.0.12] — 2026-12-13
 
 Speed pass: verified with benchmarks, the reader is now much cheaper per frame.
