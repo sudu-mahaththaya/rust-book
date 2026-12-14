@@ -31,10 +31,19 @@ cargo build --release          # must be warning-free
 
 ## Releases
 
-Tags are cut manually: bump `version` in `Cargo.toml` + `pkgver` in `PKGBUILD`,
-build the tarball (see `packaging/release-workflow.yml` for the exact layout),
-then `gh release create vX.Y.Z <tarball>`.
+Automated: bump `version` in `Cargo.toml` + `pkgver` in `PKGBUILD`, update
+`CHANGELOG.md`, commit to `main`, then push a tag — `.github/workflows/release.yml`
+builds, packages `rust-book-vX.Y.Z-linux-x86_64.tar.gz`, and publishes the
+GitHub release:
 
-> Maintainers: to enable the automated release workflow, run
-> `gh auth refresh -h github.com -s workflow`, then move
-> `packaging/release-workflow.yml` to `.github/workflows/release.yml` and push.
+```sh
+git tag vX.Y.Z && git push origin vX.Y.Z
+```
+
+The workflow can also be smoke-tested without cutting a release via
+`gh workflow run release.yml` (manual dispatch builds/packages only; the
+publish step is tag-gated).
+
+Manual fallback (what pre-1.1 releases used): build the tarball with the
+same layout as the workflow's Package step, then
+`gh release create vX.Y.Z <tarball>`.
