@@ -1,6 +1,6 @@
 [package]
 name = "rust-book"
-version = "1.0.14"
+version = "1.0.15"
 edition = "2021"
 description = "Complete offline Rust library (books + rustdoc) with word-focus reading and human offline narration — native egui app, Stitch Editorial Dark UI"
 license = "MIT OR Apache-2.0"

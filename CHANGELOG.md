@@ -4,6 +4,19 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.15] — 2026-12-14
+
+Automated releases + packaging fix. No app behavior changes.
+
+### Fixed
+- 📦 `PKGBUILD` pkgver now matches the versioned tag (1.0.15), so the
+  AUR-style package builds the right release
+
+### Changed
+- 🤖 Releases are now published by `.github/workflows/release.yml`:
+  push a `v*` tag and CI builds, packages, and creates the GitHub
+  release. (Verified end-to-end with this release.)
+
 ## [1.0.14] — 2026-12-14
 
 Stitch "Editorial Dark" redesign of the whole shell (source mocks in `design/`).
