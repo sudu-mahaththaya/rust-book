@@ -2007,8 +2007,9 @@ impl App {
         let font = self.font;
         let dim_on = self.dim;
         let measure_w = if self.zen { 680.0 } else { self.measure.width() };
-        // 16px breathing room on each side when the measure fills the window
-        let wrap_w = (ui.available_width() - 32.0).clamp(240.0, measure_w);
+        // breathing room on each side when the measure fills the window (tighter on small screens)
+        let rpad = if ui.available_width() < 560.0 { 12.0 } else { 16.0 };
+        let wrap_w = (ui.available_width() - rpad * 2.0).clamp(240.0, measure_w);
         let bookmarked = self.is_bookmarked();
         // precomputed: the scroll closure borrows `page`, so no &self methods in there
         let r_faint = self.faint_c();
@@ -2037,7 +2038,11 @@ impl App {
         let total_words = page.words.len().max(1);
         let pct_now = (focus as f32 / total_words as f32 * 100.0).round() as i32;
         let mins_left = (((total_words - focus.min(total_words)) as f32 / self.wpm.max(1.0)).ceil()) as i32;
-        let meta_line = format!("{pct_now}% · ~{mins_left} min left · word {} of {}", focus + 1, total_words);
+        let meta_line = if wrap_w < 400.0 {
+            format!("{pct_now}% · ~{mins_left} min left")
+        } else {
+            format!("{pct_now}% · ~{mins_left} min left · word {} of {}", focus + 1, total_words)
+        };
         let scroll = ScrollArea::vertical()
             .id_salt("reader-scroll")
             .auto_shrink([false, false])
@@ -2362,6 +2367,7 @@ impl App {
         let mut font_delta: i32 = 0;
         let mut seek: Option<f32> = None;
         let mut chap_step: i32 = 0;
+        let bar_pad: i8 = if ui.available_width() < 700.0 { 8 } else { 16 };
         Frame::new()
             .fill(match self.theme {
                 Theme::EditorialDark => SURFACE,
@@ -2370,7 +2376,7 @@ impl App {
             })
             .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
             .shadow(egui::epaint::Shadow { offset: [0, -6], blur: 24, spread: 0, color: Color32::from_black_alpha(90) })
-            .inner_margin(egui::Margin::symmetric(16, 6))
+            .inner_margin(egui::Margin::symmetric(bar_pad, 6))
             .show(ui, |ui| {
                 let tnow = ui.ctx().input(|i| i.time);
                 glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.8);
@@ -2512,6 +2518,35 @@ impl App {
             self.toggle_play();
         }
     }
+}
+
+/// Responsive page padding (per side) for a given viewport width.
+fn page_padding(viewport_w: f32) -> f32 {
+    if viewport_w < 560.0 { 12.0 } else if viewport_w < 900.0 { 24.0 } else { 32.0 }
+}
+
+/// Library grid columns: as many as fit at a 252px minimum card width, max 3.
+fn grid_cols(page_w: f32, gap: f32) -> f32 {
+    ((page_w + gap) / (252.0 + gap)).floor().clamp(1.0, 3.0)
+}
+
+/// Truncate `text` with an ellipsis so it wraps to at most `max_lines`
+/// lines at `max_width` (card titles/blurbs must never collide).
+fn fit_lines(ctx: &egui::Context, text: &str, font_id: FontId, max_width: f32, max_lines: usize) -> String {
+    if max_lines == 0 || max_width <= 0.0 { return String::new(); }
+    let rows_of = |s: &str| -> usize {
+        let job = LayoutJob::simple(s.to_string(), font_id.clone(), Color32::WHITE, max_width);
+        ctx.fonts_mut(|f| f.layout_job(job)).rows.len()
+    };
+    if rows_of(text) <= max_lines { return text.to_string(); }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2;
+        let cand: String = chars[..mid].iter().collect::<String>() + "…";
+        if rows_of(&cand) <= max_lines { lo = mid; } else { hi = mid - 1; }
+    }
+    chars[..lo].iter().collect::<String>() + "…"
 }
 
 /// Stitch card categories: (footer label, accent, tinted-tile glyph).
@@ -2821,10 +2856,12 @@ impl App {
         egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
             let mut open: Option<(PathBuf, String)> = None;
             // ---- Stitch hero: chip + display title left, Continue/Surprise right ----
-            let page_w = (ui.clip_rect().width() - 48.0).clamp(280.0, 1120.0);
+            let clip_w = ui.clip_rect().width();
+            let page_w = (clip_w - page_padding(clip_w) * 2.0).clamp(260.0, 1120.0);
+            let display_sz = if page_w < 560.0 { 30.0 } else { 40.0 };
             ui.vertical_centered(|ui| {
                 ui.set_max_width(page_w);
-                ui.add_space(28.0);
+                ui.add_space(if page_w < 560.0 { 20.0 } else { 32.0 });
                 // hero actions, shared by the wide (right-aligned) and narrow (stacked) layouts
                 let hero_actions = |ui: &mut egui::Ui, open: &mut Option<(PathBuf, String)>| {
                     let dice = egui::Button::new(RichText::new("⚄ Surprise me").size(14.0).color(self.text_c()))
@@ -2857,7 +2894,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.set_max_width(page_w);
                     ui.vertical(|ui| {
-                        ui.set_max_width(620.0);
+                        ui.set_max_width(page_w.min(620.0));
                         ui.horizontal(|ui| {
                             let accent = self.accent_c();
                             Frame::new()
@@ -2871,7 +2908,7 @@ impl App {
                             ui.label(RichText::new(rustc_label.clone()).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(self.faint_c()));
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new("RustBook").size(40.0).strong().color(self.text_c()));
+                        ui.label(RichText::new("RustBook").size(display_sz).strong().color(self.text_c()));
                         ui.label(
                             RichText::new("Pick a book, press Space, and read with the moving word. Use ← → to step words, ↑ ↓ for paragraphs, or F for focus mode.")
                                 .size(14.0)
@@ -2892,7 +2929,7 @@ impl App {
                         });
                     });
                 }
-                ui.add_space(18.0);
+                ui.add_space(24.0);
             });
             // update banner + filter chips (same width-capped column as the cards)
             {
@@ -2931,9 +2968,10 @@ impl App {
                         Upd::Downloading => { ui.add_space(6.0); ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new("Downloading update…").size(12.0).color(TEXT_FAINT)); }); }
                         _ => {}
                     }
-                    ui.add_space(10.0);
+                    ui.add_space(16.0);
                     ui.horizontal(|ui| {
                         ui.set_max_width(avail_w);
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                         ui.horizontal_wrapped(|ui| {
                             for (lbl, val) in [("All books", ""), ("Books", "book"), ("</> rustdoc APIs", "rustdoc"), ("★ Saved", "saved")] {
                                 let sel = self.home_filter == val;
@@ -2949,14 +2987,26 @@ impl App {
                                 if ui.add(btn).clicked() { self.home_filter = val.to_string(); }
                             }
                         });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if avail_w >= 640.0 {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let dim_c = self.dim_c();
+                                if ui.checkbox(&mut self.show_rustup, RichText::new("Show local rustup duplicates").size(12.5).color(dim_c)).changed() {
+                                    dup_changed = true;
+                                }
+                            });
+                        }
+                    });
+                    if avail_w < 640.0 {
+                        // narrow: duplicates toggle gets its own row under the chips
+                        ui.horizontal(|ui| {
+                            ui.set_max_width(avail_w);
                             let dim_c = self.dim_c();
                             if ui.checkbox(&mut self.show_rustup, RichText::new("Show local rustup duplicates").size(12.5).color(dim_c)).changed() {
                                 dup_changed = true;
                             }
                         });
-                    });
-                    ui.add_space(16.0);
+                    }
+                    ui.add_space(20.0);
                 });
             }
             let mut shown = 0usize;
@@ -2965,10 +3015,16 @@ impl App {
                 ui.set_max_width(avail_w);
                 ui.horizontal_wrapped(|ui| {
                     ui.set_max_width(avail_w);
-                    ui.spacing_mut().item_spacing = Vec2::new(16.0, 16.0);
-                    let cols = if avail_w > 980.0 { 3.0 } else if avail_w > 620.0 { 2.0 } else { 1.0 };
-                    let card_w = (avail_w - (cols - 1.0) * 16.0) / cols;
-                    let card_h = 148.0;
+                    let gap = if avail_w > 900.0 { 20.0 } else if avail_w > 560.0 { 16.0 } else { 12.0 };
+                    ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+                    let cols = grid_cols(avail_w, gap);
+                    let card_w = (avail_w - (cols - 1.0) * gap) / cols;
+                    let card_h = 152.0;
+                    // responsive card chrome: tighter padding/tile on small cards
+                    let cpad = if card_w < 300.0 { 12.0 } else { 16.0 };
+                    let tile_s = if card_w < 300.0 { 36.0 } else { 40.0 };
+                    let head_x = cpad + tile_s + 12.0;
+                    let head_w = (card_w - head_x - cpad).max(80.0);
                     for book in &self.index.books {
                         if !self.book_matches_filter(book) { continue; }
                         shown += 1;
@@ -2985,45 +3041,52 @@ impl App {
                             else { Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(if self.dark { 0.45 } else { 0.3 })) },
                             egui::StrokeKind::Inside);
                         // category tile: tinted rounded square with glyph (Stitch icon tile)
-                        let tile = Rect::from_min_size(rect.min + Vec2::new(16.0, 16.0), Vec2::new(40.0, 40.0));
+                        let tile = Rect::from_min_size(rect.min + Vec2::new(cpad, cpad), Vec2::new(tile_s, tile_s));
                         p.rect_filled(tile, CornerRadius::same(8), accent.gamma_multiply(0.15));
                         p.rect_stroke(tile, CornerRadius::same(8), Stroke::new(1.0, accent.gamma_multiply(0.35)), egui::StrokeKind::Inside);
                         let job = LayoutJob::simple(glyph.to_string(), FontId::new(16.0, FontFamily::Monospace), accent, tile.width());
                         let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
                         p.galley(tile.center() - g.size() / 2.0, g, accent);
-                        // title
+                        // title (max 2 lines, measured) — blurb flows below it, never fixed y
                         let text_col = self.text_c();
+                        let ctx = ui.ctx().clone();
+                        let title_fid = FontId::new(16.0, FontFamily::Proportional);
+                        let title_txt = fit_lines(&ctx, &book.title, title_fid.clone(), head_w, 2);
                         let mut job = LayoutJob::default();
-                        job.wrap.max_width = card_w - 76.0;
-                        job.append(&book.title, 0.0, TextFormat {
-                            font_id: FontId::new(16.0, FontFamily::Proportional),
+                        job.wrap.max_width = head_w;
+                        job.append(&title_txt, 0.0, TextFormat {
+                            font_id: title_fid,
                             color: text_col,
                             ..Default::default()
                         });
                         let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-                        p.galley(rect.min + Vec2::new(68.0, 16.0), g.clone(), text_col);
-                        // blurb under the tile+title header
-                        let blurb = if book.blurb.is_empty() { book.kind.clone() } else { book.blurb.clone() };
+                        let title_h = g.size().y;
+                        p.galley(rect.min + Vec2::new(head_x, cpad), g.clone(), text_col);
+                        // blurb under the title (max 2 lines, truncated with ellipsis)
+                        let blurb_raw = if book.blurb.is_empty() { book.kind.clone() } else { book.blurb.clone() };
+                        let blurb_fid = FontId::new(12.5, FontFamily::Proportional);
+                        let blurb = fit_lines(&ctx, &blurb_raw, blurb_fid.clone(), head_w, 2);
                         let mut job2 = LayoutJob::default();
-                        job2.wrap.max_width = card_w - 84.0;
+                        job2.wrap.max_width = head_w;
                         job2.append(&blurb, 0.0, TextFormat {
-                            font_id: FontId::new(12.5, FontFamily::Proportional),
+                            font_id: blurb_fid,
                             color: self.dim_c(),
                             ..Default::default()
                         });
                         let g2 = ui.ctx().fonts_mut(|f| f.layout_job(job2));
-                        p.galley(rect.min + Vec2::new(68.0, 62.0), g2, self.dim_c());
-                        // progress bar (only when started) + footer
-                        let footer_y = rect.min.y + card_h - 34.0;
+                        let blurb_y = (cpad + title_h + 6.0).min(card_h - 64.0);
+                        p.galley(rect.min + Vec2::new(head_x, blurb_y), g2, self.dim_c());
+                        // progress bar (only when started) + footer, anchored to the card bottom
+                        let footer_y = rect.max.y - 36.0;
                         if let Some(pct) = pct {
                             if pct > 0 {
-                                let track = Rect::from_min_size(egui::pos2(rect.min.x + 16.0, footer_y - 14.0), Vec2::new(card_w - 32.0, 4.0));
+                                let track = Rect::from_min_size(egui::pos2(rect.min.x + cpad, footer_y - 14.0), Vec2::new(card_w - cpad * 2.0, 4.0));
                                 p.rect_filled(track, 2.0, if self.dark { SURFACE_HIGHEST } else { SURFACE_L });
                                 let done = Rect::from_min_size(track.min, Vec2::new(track.width() * pct as f32 / 100.0, 4.0));
                                 p.rect_filled(done, 2.0, accent);
                             }
                         }
-                        p.hline(egui::Rangef::new(rect.min.x + 16.0, rect.max.x - 16.0), footer_y, Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.3)));
+                        p.hline(egui::Rangef::new(rect.min.x + cpad, rect.max.x - cpad), footer_y, Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.3)));
                         let pages_lbl = if book.kind == "rustdoc" && book.chapters.len() <= 1 {
                             "1 index".to_string()
                         } else {
@@ -3035,7 +3098,7 @@ impl App {
                         };
                         let job3 = LayoutJob::simple(pages_lbl, FontId::new(12.0, FontFamily::Monospace), self.faint_c(), card_w);
                         let g3 = ui.ctx().fonts_mut(|f| f.layout_job(job3));
-                        p.galley(egui::pos2(rect.min.x + 16.0, footer_y + 8.0), g3, self.faint_c());
+                        p.galley(egui::pos2(rect.min.x + cpad, footer_y + 9.0), g3, self.faint_c());
                         let right_lbl = match pct {
                             Some(pct) if pct > 0 && pct < 100 => "In progress".to_string(),
                             Some(100) => "Finished".to_string(),
@@ -3044,7 +3107,7 @@ impl App {
                         let job4 = LayoutJob::simple(right_lbl.clone(), FontId::new(12.0, FontFamily::Proportional), accent, card_w);
                         let g4 = ui.ctx().fonts_mut(|f| f.layout_job(job4));
                         let w4 = g4.size().x;
-                        p.galley(egui::pos2(rect.max.x - 16.0 - w4, footer_y + 8.0), g4, accent);
+                        p.galley(egui::pos2(rect.max.x - cpad - w4, footer_y + 9.0), g4, accent);
                         if resp.clicked() {
                             let p = book
                                 .chapters
@@ -3061,6 +3124,7 @@ impl App {
                     ui.label(RichText::new("Nothing here yet — press ☆ / Ctrl+D on a page to fill ★ Saved.").size(13.0).color(TEXT_FAINT));
                 });
             }
+            ui.add_space(32.0);
             if let Some((p, t)) = open {
                 self.open_path(p, &t);
             }
@@ -3096,7 +3160,7 @@ impl App {
         let theme_now = self.theme;
         let dark = self.dark;
         let back_label = if self.screen_before_settings == Screen::Reader { "← Back to Reader" } else { "← Back to Library" };
-        let col_w = (ui.clip_rect().width() - 32.0).clamp(280.0, 880.0);
+        let col_w = (ui.clip_rect().width() - page_padding(ui.clip_rect().width()) * 2.0).clamp(260.0, 880.0);
 
         egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
             ui.vertical_centered(|ui| {
@@ -3143,7 +3207,14 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     ui.set_max_width(col_w);
                     ui.spacing_mut().item_spacing = Vec2::new(16.0, 16.0);
-                    let card_w = ((col_w - 32.0) / 3.0).max(190.0);
+                    // theme cards: 3-up on wide columns, 2-up mid, full-width stacked on narrow
+                    let card_w = if col_w >= 720.0 {
+                        (col_w - 32.0) / 3.0
+                    } else if col_w >= 460.0 {
+                        (col_w - 16.0) / 2.0
+                    } else {
+                        col_w
+                    };
                     let themes: [(Theme, [Color32; 4]); 3] = [
                         (Theme::EditorialDark, [BG, SURFACE_HIGH, EMBER, CYAN]),
                         (Theme::Obsidian, [Color32::BLACK, SURFACE_CONTAINER, Color32::from_rgb(238, 152, 0), TEXT]),
@@ -3729,7 +3800,8 @@ impl eframe::App for App {
                                 if ui.button(RichText::new(&chip_label).size(14.0)).on_hover_text(chip_tip.clone()).clicked() { upd_click = true; }
                             }
                         }
-                        {
+                        // ambience icons crowd narrow windows — they also live in Settings ⚙
+                        if ui.clip_rect().width() > 880.0 {
                             let mb = if self.music_on {
                                 egui::Button::new(RichText::new("\u{1f3b5}").size(14.0).color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
                             } else {
@@ -3752,7 +3824,7 @@ impl eframe::App for App {
                                 if self.sfx_on { self.sfx("chime"); }
                             }
                         }
-                        {
+                        if ui.clip_rect().width() > 880.0 {
 let lb = if self.liquid {
                                 egui::Button::new(RichText::new("\u{1f30a}").size(14.0).color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
                             } else {
@@ -3864,9 +3936,12 @@ let lb = if self.liquid {
         }
 
         if self.show_sidebar && !self.zen {
+            // sidebar narrows with the window so the content column keeps room
+            let total_w = ui.clip_rect().width();
+            let side_w = if total_w < 620.0 { 200.0 } else if total_w < 800.0 { 240.0 } else { 280.0 };
             egui::Panel::left("sidebar")
                 .resizable(false)
-                .exact_size(280.0)
+                .exact_size(side_w)
                 .frame(Frame::new().fill(self.lowest_c()).stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.4))))
                 .show(ui, |ui| self.sidebar(ui));
         }
@@ -4109,6 +4184,21 @@ mod tests {
         assert_eq!(book_category("std — Standard Library API", "rustdoc").0, "rustdoc");
         assert_eq!(book_category("The Rust Programming Language", "book").1, EMBER);
         assert_eq!(book_category("The Rust Reference", "book").0, "Specification");
+    }
+
+    #[test]
+    fn responsive_grid_breakpoints() {
+        // padding tiers
+        assert_eq!(page_padding(400.0), 12.0);
+        assert_eq!(page_padding(700.0), 24.0);
+        assert_eq!(page_padding(1200.0), 32.0);
+        // columns: 252px minimum card + gap, capped at 3
+        assert_eq!(grid_cols(260.0, 12.0), 1.0);
+        assert_eq!(grid_cols(520.0, 16.0), 2.0); // (520+16)/(252+16) = 2.0
+        assert_eq!(grid_cols(626.0, 16.0), 2.0);
+        assert_eq!(grid_cols(820.0, 16.0), 3.0);
+        assert_eq!(grid_cols(1120.0, 20.0), 3.0); // capped, cards just get wider
+        assert_eq!(grid_cols(3000.0, 20.0), 3.0);
     }
 
     #[test]
