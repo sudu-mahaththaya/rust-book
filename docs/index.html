@@ -4,18 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RustBook — read at the speed of focus</title>
-<meta name="description" content="Complete offline Rust library in a native Rust app: every book + rustdoc, a moving lit word that follows your scroll, and a human offline voice that reads along.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff7a3d'/%3E%3Cstop offset='1' stop-color='%23e63a5f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cpath d='M13 15h13.5c2.3 0 3.9 1.1 5 2.9C32.6 16.1 34.2 15 36.5 15H51v34H36.5c-2.3 0-3.9 1.1-5 2.9-1.1-1.8-2.7-2.9-5-2.9H13z' fill='%23fff8f1'/%3E%3Cpath d='M26 36.5l8 4.8-8 4.8z' fill='%23e63a5f'/%3E%3C/svg%3E">
+<meta name="description" content="Complete offline Rust library in a native Rust app: every book + rustdoc, a moving lit word that follows your scroll, and a human offline voice that reads along. New in v1.0.14: the Editorial Dark UI.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@600;700&family=Inter+Tight:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ffb95f'/%3E%3Cstop offset='1' stop-color='%23f36149'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cpath d='M13 15h13.5c2.3 0 3.9 1.1 5 2.9C32.6 16.1 34.2 15 36.5 15H51v34H36.5c-2.3 0-3.9 1.1-5 2.9-1.1-1.8-2.7-2.9-5-2.9H13z' fill='%23fff8f1'/%3E%3Cpath d='M26 36.5l8 4.8-8 4.8z' fill='%23f36149'/%3E%3C/svg%3E">
 <style>
   :root{
-    --bg:#0c0a0e; --text:#f2f0f5; --dim:#a8a2b3; --faint:#6f6a7a;
-    --red:#ff3048; --orange:#ff7a3d; --purple:#6040be;
+    --bg:#141219; --text:#e6e0eb; --dim:#bca8a0; --faint:#a88a84;
+    --red:#f36149; --orange:#ffb95f; --purple:#6040be;
     --glass:rgba(255,255,255,.06); --glass2:rgba(255,255,255,.10);
     --stroke:rgba(255,255,255,.12); --radius:20px;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--text);
-    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;
+    font-family:"Inter Tight",system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;
     line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
   .blob{position:fixed;border-radius:50%;filter:blur(90px);pointer-events:none;z-index:-1;opacity:.55}
   .b1{width:520px;height:520px;background:var(--red);top:-180px;right:-120px;opacity:.28}
@@ -26,33 +29,33 @@
   .navglass{display:flex;align-items:center;gap:14px;padding:10px 16px;border-radius:999px;
     background:rgba(20,17,25,.55);border:1px solid var(--stroke);
     backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%)}
-  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+  .brand{display:flex;align-items:center;gap:10px;font-family:"Albert Sans",sans-serif;font-weight:700;font-size:18px}
   .brand .logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--orange),var(--red));
     display:grid;place-items:center;color:#fff;font-weight:800}
   .navglass nav{margin-left:auto;display:flex;gap:18px;font-size:14px}
   .navglass a{color:var(--dim);text-decoration:none}
   .navglass a:hover{color:var(--text)}
   .hero{text-align:center;padding:84px 0 30px}
-  .hero h1{font-size:clamp(38px,6vw,64px);margin:14px 0 10px;letter-spacing:-.02em;
-    background:linear-gradient(92deg,#fff 30%,#ffb59d 70%,var(--red));
+  .hero h1{font-family:"Albert Sans",sans-serif;font-size:clamp(38px,6vw,64px);margin:14px 0 10px;letter-spacing:-.02em;
+    background:linear-gradient(92deg,#fff 30%,#ffb4a6 70%,var(--red));
     -webkit-background-clip:text;background-clip:text;color:transparent}
   .hero p{color:var(--dim);max-width:680px;margin:0 auto;font-size:18px}
   .pill{display:inline-block;padding:6px 14px;border-radius:999px;font-size:13px;color:#ffc9d1;
-    background:rgba(255,48,72,.12);border:1px solid rgba(255,48,72,.35)}
+    background:rgba(243,97,73,.12);border:1px solid rgba(243,97,73,.35)}
   .glass{background:var(--glass);border:1px solid var(--stroke);border-radius:var(--radius);
     backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%)}
   .install{max-width:760px;margin:36px auto 0;padding:20px;text-align:left}
   .install h3{margin:0 0 4px;font-size:15px;color:var(--dim);font-weight:600}
   .cmd{display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.45);border:1px solid var(--stroke);
     border-radius:14px;padding:12px 14px;margin-top:10px;overflow-x:auto}
-  .cmd code{font-family:ui-monospace,Menlo,monospace;font-size:13.5px;white-space:nowrap;color:#ffd9c9;flex:1;min-width:0;overflow-x:auto;padding-bottom:2px}
+  .cmd code{font-family:"Spline Sans Mono",ui-monospace,Menlo,monospace;font-size:13.5px;white-space:nowrap;color:#ffd9c9;flex:1;min-width:0;overflow-x:auto;padding-bottom:2px}
   .cmd button{flex:none;background:linear-gradient(135deg,var(--orange),var(--red));color:#fff;
     border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer}
   .cmd button:active{transform:scale(.97)}
   .cta{display:flex;gap:12px;justify-content:center;margin-top:26px;flex-wrap:wrap}
   .btn{padding:13px 24px;border-radius:999px;text-decoration:none;font-weight:700}
   .btn.primary{background:linear-gradient(135deg,var(--orange),var(--red));color:#fff;
-    box-shadow:0 10px 32px rgba(255,48,72,.35)}
+    box-shadow:0 10px 32px rgba(243,97,73,.35)}
   .btn.ghost{background:var(--glass);border:1px solid var(--stroke);color:var(--text);
     backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   .shot{max-width:920px;margin:52px auto 0;padding:10px;border-radius:26px}
@@ -60,14 +63,14 @@
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:56px 0}
   .card{padding:22px}
   .card .ico{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-size:21px;
-    background:rgba(255,48,72,.14);border:1px solid rgba(255,48,72,.3);margin-bottom:12px}
+    background:rgba(243,97,73,.14);border:1px solid rgba(243,97,73,.3);margin-bottom:12px}
   .card h3{margin:0 0 6px;font-size:17px}
   .card p{margin:0;color:var(--dim);font-size:14.5px}
   h2.sec{text-align:center;font-size:30px;margin:64px 0 8px}
   p.secsub{text-align:center;color:var(--dim);margin:0 auto;max-width:640px}
   .keys{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:26px 0 0}
   kbd{background:rgba(255,255,255,.09);border:1px solid var(--stroke);border-bottom-width:2px;
-    border-radius:8px;padding:2px 8px;font-family:ui-monospace,monospace;font-size:12.5px}
+    border-radius:8px;padding:2px 8px;font-family:"Spline Sans Mono",ui-monospace,monospace;font-size:12.5px}
   footer{border-top:1px solid var(--stroke);margin-top:80px;padding:34px 0 46px;color:var(--faint);font-size:13.5px}
   footer .wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
   footer a{color:var(--dim)}
@@ -89,7 +92,7 @@
 
 <main class="wrap">
   <section class="hero">
-    <span class="pill">🦀 Native Rust app · 100% offline · Linux</span>
+    <span class="pill">🦀 Native Rust app · 100% offline · Linux · v1.0.14</span>
     <h1>Read at the speed of focus</h1>
     <p>Every Rust book and the full rustdoc — on your machine, no internet needed.
        One lit word moves with your scroll and your arrow keys, and a warm human
@@ -110,10 +113,11 @@
       <a class="btn primary" href="https://github.com/sudu-mahaththaya/rust-book/releases/latest">⬇ Download latest release</a>
       <a class="btn ghost" href="https://github.com/sudu-mahaththaya/rust-book">★ Star on GitHub</a>
     </div>
+    <p class="fine" style="margin:16px auto 0;max-width:640px">New in v1.0.14: the <strong>Editorial Dark</strong> redesign — responsive book grid, category-coded cards, a full Settings screen (themes, highlight styles, Reduce Motion, undoable resets), and a machine-readable <a href="https://github.com/sudu-mahaththaya/rust-book/blob/main/DESIGN.md">DESIGN.md</a>. <a href="https://github.com/sudu-mahaththaya/rust-book/releases/tag/v1.0.14">Release notes →</a></p>
   </section>
 
   <section class="shot glass" id="shots">
-    <img src="shot-read.png" alt="RustBook reader: the lit focus word, dimmed surroundings, and the player bar with voice picker">
+    <img src="shot-read.png" alt="RustBook reader in Editorial Dark: the lit focus word, dimmed surroundings, and the player bar with voice picker">
   </section>
 
   <h2 class="sec" id="features">Built for comfortable reading</h2>
@@ -128,15 +132,18 @@
     <div class="card glass"><div class="ico">🔎</div><h3>Instant search</h3>
       <p>Full-text search across every book and chapter, bookmarks, and resume-where-you-left-off. <kbd>Ctrl</kbd>+<kbd>K</kbd> anywhere.</p></div>
     <div class="card glass"><div class="ico">🦀</div><h3>Native &amp; tiny</h3>
-      <p>Written entirely in Rust with egui — a ~9&nbsp;MB binary, no Electron, no Python runtime. Glassmorphism UI in the ytm-rs design language.</p></div>
+      <p>Written entirely in Rust with egui — a ~11&nbsp;MB binary, no Electron, no Python runtime. Editorial Dark UI with a fully responsive grid, documented in a machine-readable <code>DESIGN.md</code>.</p></div>
     <div class="card glass"><div class="ico">🎚️</div><h3>Your reading pace</h3>
       <p>Silent speed-read or narrated listening, 60–420 words per minute. Font size, dimming, dark/light — remembered between sessions. F11 drops you into a fullscreen focus mode with only the text. Soft click sounds, optional calm ambient music, and real breath pauses between paragraphs keep reading restful — no counters, no pressure.</p></div>
+    <div class="card glass"><div class="ico">⚙️</div><h3>Settings, your way</h3>
+      <p>Editorial Dark, Obsidian Contrast or Warm Paper themes; the moving word in ember pill, underline or soft tint; font size and column measure; narrator voice and speed; Reduce Motion for calm — and undoable progress resets. Glass stays on floating controls, solid where you read.</p></div>
   </div>
 
   <div class="keys">
     <span><kbd>Space</kbd> play / pause · resume</span>
     <span><kbd>[</kbd><kbd>]</kbd> prev / next chapter</span>
     <span><kbd>/</kbd> search</span>
+    <span><kbd>Ctrl</kbd>+<kbd>,</kbd> settings</span>
     <span><kbd>←</kbd><kbd>→</kbd> move word</span>
     <span><kbd>Shift</kbd> ×10</span>
     <span><kbd>↑</kbd><kbd>↓</kbd> paragraph</span>
@@ -146,7 +153,11 @@
   </div>
 
   <section class="shot glass">
-    <img src="shot-home.png" alt="RustBook library home with glass book cards">
+    <img src="shot-home.png" alt="RustBook library in Editorial Dark: hero, filter chips and category-coded book cards with reading progress">
+  </section>
+
+  <section class="shot glass">
+    <img src="shot-settings.png" alt="RustBook Settings: Editorial Dark, Obsidian Contrast and Warm Paper theme cards with a moving-word highlight preview">
   </section>
 </main>
 
@@ -156,6 +167,7 @@
     <span style="margin-left:auto">
       <a href="https://github.com/sudu-mahaththaya/rust-book">GitHub</a> ·
       <a href="https://github.com/sudu-mahaththaya/rust-book/releases">Releases</a> ·
+      <a href="https://github.com/sudu-mahaththaya/rust-book/issues">Report an issue</a> ·
       <a href="https://github.com/sudu-mahaththaya/rust-book/blob/main/README.md">Docs</a>
     </span>
     <span class="fine" style="width:100%">MIT OR Apache-2.0. Book content from the Rust Project’s official mdBook sources (see NOTICE.md); text-to-speech by Piper (MIT).</span>

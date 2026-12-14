@@ -30,6 +30,14 @@ Stitch "Editorial Dark" redesign of the whole shell (source mocks in `design/`).
   Spline Sans Mono type, 280px sidebar, flat top chrome with Library/Read
   pills and a version chip, Stitch-order player transport
   (chapter · paragraph · word · play · word · paragraph · chapter)
+- 📐 **Responsive-first layout**: fluid library grid (252px minimum
+  cards, tiered gaps/padding), measured card text that truncates safely,
+  adaptive sidebar/topbar/player chrome, 600×480 minimum window
+- ✨ **2027-trends pass**: machine-readable `DESIGN.md`, glass kept to
+  floating controls only, hover motion as feedback, designed empty
+  states, Reduce Motion setting, undoable progress resets, and an
+  About & contact row in Settings. Website restyled to Editorial Dark
+  with fresh screenshots
 
 ## [1.0.13] — 2026-12-13
 
