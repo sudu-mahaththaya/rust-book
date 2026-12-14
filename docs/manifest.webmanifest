@@ -1,0 +1,16 @@
+{
+  "name": "RustBook — Offline Rust Library",
+  "short_name": "RustBook",
+  "description": "Complete offline Rust library in a native app: every book + rustdoc, a moving lit word, and a human offline voice.",
+  "lang": "en",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#141219",
+  "theme_color": "#141219",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

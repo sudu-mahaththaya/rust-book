@@ -3,14 +3,110 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RustBook — read at the speed of focus</title>
-<meta name="description" content="Complete offline Rust library in a native Rust app: every book + rustdoc, a moving lit word that follows your scroll, and a human offline voice that reads along. v1.0.15 out now — Editorial Dark UI, responsive grid, automated releases.">
-<meta property="og:title" content="RustBook — read at the speed of focus">
-<meta property="og:description" content="Every Rust book and the full rustdoc, offline, in a tiny native app. One lit word, a human voice, zero network.">
+<title>RustBook — Complete Offline Rust Library | Read at the Speed of Focus</title>
+<meta name="description" content="RustBook: every Rust book + full rustdoc offline in a tiny native app. One lit word follows your scroll, a human AI voice reads along. Free, no network needed.">
+<meta name="keywords" content="RustBook, Rust book, The Rust Programming Language, Rust by Example, rustdoc, offline documentation, Rust reference, Nomicon, speed reading, focus reading, text to speech, Piper TTS, egui">
+<meta name="author" content="RustBook contributors">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://sudu-mahaththaya.github.io/rust-book/">
+<meta name="theme-color" content="#141219">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="RustBook">
+<meta property="og:title" content="RustBook — Complete Offline Rust Library">
+<meta property="og:description" content="Every Rust book and the full rustdoc, offline, in a tiny native app. One lit word, a human voice, zero network. Free &amp; open source.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://sudu-mahaththaya.github.io/rust-book/">
 <meta property="og:image" content="https://sudu-mahaththaya.github.io/rust-book/shot-read.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="954">
+<meta property="og:image:height" content="1034">
+<meta property="og:image:alt" content="RustBook reader: the lit focus word with dimmed surroundings and the player bar">
 <meta property="og:video" content="https://sudu-mahaththaya.github.io/rust-book/rustbook-brand-video.mp4">
+<meta property="og:video:secure_url" content="https://sudu-mahaththaya.github.io/rust-book/rustbook-brand-video.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1280">
+<meta property="og:video:height" content="720">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="RustBook — Complete Offline Rust Library">
+<meta name="twitter:description" content="Every Rust book and the full rustdoc, offline, in a tiny native app. One lit word, a human voice, zero network. Free &amp; open source.">
+<meta name="twitter:image" content="https://sudu-mahaththaya.github.io/rust-book/shot-read.png">
+<meta name="twitter:image:alt" content="RustBook reader: the lit focus word with dimmed surroundings and the player bar">
+<meta name="twitter:video" content="https://sudu-mahaththaya.github.io/rust-book/rustbook-brand-video.mp4">
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://sudu-mahaththaya.github.io/rust-book/#software",
+      "name": "RustBook",
+      "description": "Complete offline Rust library in a native Rust app: every book + rustdoc, a moving lit word that follows your scroll, and a human offline voice that reads along.",
+      "url": "https://sudu-mahaththaya.github.io/rust-book/",
+      "image": "https://sudu-mahaththaya.github.io/rust-book/shot-read.png",
+      "applicationCategory": "EducationApplication",
+      "operatingSystem": "Linux",
+      "softwareVersion": "1.0.15",
+      "inLanguage": "en",
+      "isAccessibleForFree": true,
+      "license": "https://github.com/sudu-mahaththaya/rust-book/blob/main/LICENSE-MIT",
+      "codeRepository": "https://github.com/sudu-mahaththaya/rust-book",
+      "downloadUrl": "https://github.com/sudu-mahaththaya/rust-book/releases/latest",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@type": "Person", "name": "sudu-mahaththaya", "url": "https://github.com/sudu-mahaththaya" },
+      "featureList": [
+        "Complete offline Rust library: 23 books, 1,600+ chapters",
+        "Full rustdoc linked live from the local toolchain",
+        "Moving-word focus reading synced to scroll and keyboard",
+        "On-device AI narration voices (Ryan, Lily), fully offline",
+        "Full-text search, bookmarks, resume where you left off",
+        "Editorial Dark, Obsidian Contrast and Warm Paper themes",
+        "Reduce Motion and undoable progress resets"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://sudu-mahaththaya.github.io/rust-book/#website",
+      "name": "RustBook",
+      "url": "https://sudu-mahaththaya.github.io/rust-book/",
+      "inLanguage": "en",
+      "publisher": { "@type": "Person", "name": "sudu-mahaththaya", "url": "https://github.com/sudu-mahaththaya" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does RustBook really work fully offline?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Books, rustdoc, search and both AI voices run locally. After the one-time install you can unplug the network — the only optional network call is the update check, which you can disable with RUSTBOOK_NO_UPDATE_CHECK=1." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which platforms are supported?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Linux today — a native Wayland/X11 app with OpenGL. The installer puts everything under ~/.local and adds a RustBook menu entry. Arch users can also build the bundled PKGBUILD." }
+        },
+        {
+          "@type": "Question",
+          "name": "How big is the download?",
+          "acceptedAnswer": { "@type": "Answer", "text": "The app binary is ~11 MB. The one-time data download (voices + built book library) is roughly 300 MB; after that, updates are just the small binary, delivered in-app." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I use RustBook commercially?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes — it is licensed under MIT OR Apache-2.0, with no registration or fees. Book content comes from the Rust Project's official mdBook sources; text-to-speech is by Piper (MIT)." }
+        },
+        {
+          "@type": "Question",
+          "name": "I found a bug or want a feature — how do I reach you?",
+          "acceptedAnswer": { "@type": "Answer", "text": "GitHub is the front door: report an issue, star the repo, or open a pull request — see CONTRIBUTING.md." }
+        }
+      ]
+    }
+  ]
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@600;700&family=Inter+Tight:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -111,6 +207,7 @@
   footer .wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
   footer a{color:var(--dim)}
   .fine{font-size:12.5px;color:var(--faint)}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
   @media (max-width:640px){
     .hero{padding-top:52px}
     .brand{font-size:16px}
@@ -130,7 +227,7 @@
 <header class="nav wrap">
   <div class="navglass">
     <div class="brand"><span class="logo">R</span> RustBook</div>
-    <nav>
+    <nav aria-label="Primary">
       <a href="#features">Features</a><a href="#video">Video</a><a href="#shots">Screenshots</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="https://github.com/sudu-mahaththaya/rust-book">GitHub</a>
       <a class="navcta" href="#download">Download</a>
     </nav>
@@ -170,11 +267,13 @@
     </div>
   </section>
 
-  <section id="video">
+  <section id="video" aria-labelledby="video-heading">
+    <h2 class="sr-only" id="video-heading">Watch RustBook in 22 seconds</h2>
     <div class="videoframe glass">
       <div class="screen">
-        <video id="brandvideo" autoplay muted loop playsinline preload="metadata" poster="shot-read.png" aria-label="RustBook brand video: library, focus reading and Settings">
+        <video id="brandvideo" width="1280" height="720" autoplay muted loop playsinline preload="metadata" poster="shot-read.png" aria-label="RustBook brand video: library, focus reading and Settings">
           <source src="rustbook-brand-video.mp4" type="video/mp4">
+          <track kind="captions" src="rustbook-brand-video.vtt" srclang="en" label="English" default>
           Your browser doesn't support embedded video — <a href="rustbook-brand-video.mp4">download the brand video (MP4)</a> or browse the <a href="#shots">screenshots</a>.
         </video>
       </div>
@@ -228,9 +327,9 @@
   <h2 class="sec" id="shots">See it in Editorial Dark</h2>
   <p class="secsub">Library, reader and Settings — responsive from small windows to wide monitors.</p>
   <div class="gallery">
-    <figure class="glass"><img src="shot-read.png" alt="RustBook reader in Editorial Dark: the lit focus word, dimmed surroundings, and the player bar with voice picker"><figcaption>Focus reading — one lit word, dimmed surroundings</figcaption></figure>
-    <figure class="glass"><img src="shot-home.png" alt="RustBook library in Editorial Dark: hero, filter chips and category-coded book cards with reading progress"><figcaption>The complete offline library, category-coded cards</figcaption></figure>
-    <figure class="glass"><img src="shot-settings.png" alt="RustBook Settings: Editorial Dark, Obsidian Contrast and Warm Paper theme cards with a moving-word highlight preview"><figcaption>Settings — themes, highlight styles, typography, voice</figcaption></figure>
+    <figure class="glass"><img src="shot-read.png" width="954" height="1034" loading="lazy" decoding="async" alt="RustBook reader in Editorial Dark: the lit focus word, dimmed surroundings, and the player bar with voice picker"><figcaption>Focus reading — one lit word, dimmed surroundings</figcaption></figure>
+    <figure class="glass"><img src="shot-home.png" width="954" height="880" loading="lazy" decoding="async" alt="RustBook library in Editorial Dark: hero, filter chips and category-coded book cards with reading progress"><figcaption>The complete offline library, category-coded cards</figcaption></figure>
+    <figure class="glass"><img src="shot-settings.png" width="954" height="880" loading="lazy" decoding="async" alt="RustBook Settings: Editorial Dark, Obsidian Contrast and Warm Paper theme cards with a moving-word highlight preview"><figcaption>Settings — themes, highlight styles, typography, voice</figcaption></figure>
   </div>
 
   <h2 class="sec" id="pricing">Free. Forever. Yours.</h2>
