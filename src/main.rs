@@ -238,6 +238,8 @@ struct State {
     pause_code: Option<bool>,
     #[serde(default)]
     show_rustup: Option<bool>,
+    #[serde(default)]
+    reduce_motion: Option<bool>,
 }
 
 
@@ -864,6 +866,9 @@ struct App {
     screen_before_settings: Screen,
     settings_confirm_reset: bool,
     rustc_label: String,
+    reduce_motion: bool,
+    /// Undo snapshot taken before Clear progress (bookmarks + positions).
+    progress_backup: Option<(Vec<Bookmark>, Vec<(PathBuf, usize)>)>,
 }
 
 
@@ -1175,6 +1180,7 @@ impl App {
         let measure = state.measure.as_deref().and_then(Measure::from_key).unwrap_or(Measure::Narrow);
         let pause_code = state.pause_code.unwrap_or(true);
         let show_rustup = state.show_rustup.unwrap_or(false);
+        let reduce_motion0 = state.reduce_motion.unwrap_or(false);
         let saved_pos: HashMap<PathBuf, usize> = state.positions.iter().cloned().collect();
         let zen0 = state.zen.unwrap_or(false) || std::env::var_os("RUSTBOOK_ZEN").is_some();
         let music0 = state.music.unwrap_or(false);
@@ -1250,6 +1256,8 @@ impl App {
             screen_before_settings: Screen::Home,
             settings_confirm_reset: false,
             rustc_label: String::new(),
+            reduce_motion: reduce_motion0,
+            progress_backup: None,
         };
         install_stitch_fonts(&cc.egui_ctx);
         apply_visuals(&cc.egui_ctx, theme);
@@ -1313,6 +1321,7 @@ impl App {
         self.state.measure = Some(self.measure.key().to_string());
         self.state.pause_code = Some(self.pause_code);
         self.state.show_rustup = Some(self.show_rustup);
+        self.state.reduce_motion = Some(self.reduce_motion);
         let json = serde_json::to_string_pretty(&self.state).unwrap_or_default();
         if self.last_state_json.as_deref() == Some(json.as_str()) { return; }
         self.last_state_json = Some(json.clone());
@@ -2227,7 +2236,7 @@ impl App {
                             if let Some(&(a, b)) = ranges.get(&focus) {
                                 if let Some(r) = union_range(&glyph_rects, a, b) {
                                     let accent = r_accent;
-                                    let pulse = if self.playing {
+                                    let pulse = if self.playing && !self.reduce_motion {
                                         let tt = ui.ctx().input(|i| i.time);
                                         (0.5 + 0.5 * (tt * 4.0).sin()) as f32
                                     } else { 0.35 };
@@ -2379,7 +2388,7 @@ impl App {
             .inner_margin(egui::Margin::symmetric(bar_pad, 6))
             .show(ui, |ui| {
                 let tnow = ui.ctx().input(|i| i.time);
-                glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.8);
+                glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid && !self.reduce_motion, 0.8);
                 ui.set_width(ui.available_width());
                 // progress hairline (click to seek)
                 let words_total = self.page.as_ref().map(|p| p.words.len()).unwrap_or(0);
@@ -2702,7 +2711,7 @@ fn apply_visuals(ctx: &egui::Context, theme: Theme) {
 impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         let tnow = ui.ctx().input(|i| i.time);
-        glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.55);
+        glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid && !self.reduce_motion, 0.55);
         let q = self.query.trim().to_lowercase();
         egui::ScrollArea::vertical().id_salt("side").auto_shrink([false, false]).show(ui, |ui| {
             // Stitch sidebar header: OFFLINE LIBRARY + book-count chip.
@@ -3035,6 +3044,11 @@ impl App {
                         let fill = if resp.hovered() {
                             if self.dark { SURFACE_CONTAINER } else { Color32::WHITE }
                         } else if self.dark { SURFACE } else { Color32::from_rgba_unmultiplied(255, 255, 255, 190) };
+                        if resp.hovered() {
+                            // Motion as feedback: the card settles upward under the pointer.
+                            let lift = Rect::from_min_max(rect.min + Vec2::new(0.0, 4.0), rect.max + Vec2::new(0.0, 4.0));
+                            p.rect_filled(lift, CornerRadius::same(12), Color32::from_black_alpha(70));
+                        }
                         p.rect_filled(rect, CornerRadius::same(12), fill);
                         p.rect_stroke(rect, CornerRadius::same(12),
                             if resp.hovered() { Stroke::new(1.25, accent.gamma_multiply(0.6)) }
@@ -3120,8 +3134,40 @@ impl App {
                 });
             });
             if shown == 0 {
+                // Designed empty states (craft detail): icon, plain-language reason, next action.
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("Nothing here yet — press ☆ / Ctrl+D on a page to fill ★ Saved.").size(13.0).color(TEXT_FAINT));
+                    Frame::new()
+                        .fill(if self.dark { SURFACE } else { Color32::WHITE })
+                        .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)))
+                        .corner_radius(CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(20))
+                        .show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                let (icon, head, body) = if self.home_filter == "saved" {
+                                    ("☆", "Nothing saved yet", "Press ☆ or Ctrl+D on any page and it will live here.")
+                                } else if !self.show_rustup {
+                                    ("🦀", "No books match", "Local rustup copies are hidden — show them to see the full set.")
+                                } else {
+                                    ("📚", "Nothing here yet", "Pick a book above to start reading.")
+                                };
+                                ui.label(RichText::new(icon).size(26.0).color(self.accent_c()));
+                                ui.label(RichText::new(head).size(16.0).strong().color(self.text_c()));
+                                ui.label(RichText::new(body).size(13.0).color(self.dim_c()));
+                                ui.add_space(6.0);
+                                if self.home_filter == "saved" {
+                                    let b = egui::Button::new(RichText::new("Browse all books").size(13.0).strong().color(if self.dark { ON_EMBER } else { Color32::WHITE }))
+                                        .fill(self.accent_c()).corner_radius(CornerRadius::same(255));
+                                    if ui.add(b).clicked() { self.home_filter = String::new(); }
+                                } else if !self.show_rustup {
+                                    let b = egui::Button::new(RichText::new("Show rustup duplicates").size(13.0).strong().color(if self.dark { ON_EMBER } else { Color32::WHITE }))
+                                        .fill(self.accent_c()).corner_radius(CornerRadius::same(255));
+                                    if ui.add(b).on_hover_text("Local copies shipped with your rustup toolchain").clicked() {
+                                        self.show_rustup = true;
+                                        dup_changed = true;
+                                    }
+                                }
+                            });
+                        });
                 });
             }
             ui.add_space(32.0);
@@ -3146,6 +3192,10 @@ impl App {
         let mut music_local = self.music_on;
         let mut sfx_local = self.sfx_on;
         let mut liquid_local = self.liquid;
+        let mut reduce_local = self.reduce_motion;
+        let mut do_restore = false;
+        let has_backup = self.progress_backup.is_some();
+        let state_path_s = state_path().display().to_string();
         let mut confirm_local = self.settings_confirm_reset;
         let mut do_reset = false;
         let mut do_reindex = false;
@@ -3228,7 +3278,9 @@ impl App {
                         let fill = if th.is_dark() { SURFACE } else { Color32::from_rgb(250, 246, 238) };
                         p.rect_filled(rect, CornerRadius::same(12), fill);
                         p.rect_stroke(rect, CornerRadius::same(12),
-                            if sel { Stroke::new(1.5, accent) } else { Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)) },
+                            if sel { Stroke::new(1.5, accent) }
+                            else if resp.hovered() { Stroke::new(1.25, accent.gamma_multiply(0.55)) }
+                            else { Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)) },
                             egui::StrokeKind::Inside);
                         let title_col = if th == Theme::WarmPaper { TEXT_L } else { TEXT };
                         let dim_col = if th == Theme::WarmPaper { DIM_L } else { TEXT_DIM };
@@ -3437,6 +3489,16 @@ impl App {
                             ui.checkbox(&mut sfx_local, RichText::new("click sounds").size(13.0).color(self.text_c()));
                             ui.checkbox(&mut liquid_local, RichText::new("🌊 liquid background").size(13.0).color(self.text_c()));
                         });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Reduce motion").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Stops the liquid background drift and the focus-word pulse.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.add(egui::Checkbox::new(&mut reduce_local, ""));
+                            });
+                        });
                     });
                 if jump_req == Some(3) { ui.scroll_to_rect(audio_resp.response.rect, Some(egui::Align::Center)); }
                 ui.add_space(28.0);
@@ -3470,6 +3532,7 @@ impl App {
                             .show(ui, |ui| {
                                 ui.label(RichText::new(rustup_dir.clone()).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(if dark { CYAN } else { EMBER_L }));
                             });
+                        ui.label(RichText::new(format!("settings & progress: {state_path_s}")).font(egui::FontId::new(11.0, egui::FontFamily::Monospace)).color(self.faint_c()));
                         ui.separator();
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
@@ -3489,6 +3552,39 @@ impl App {
                                     if confirm_local { do_reset = true; } else { confirm_local = true; }
                                 }
                             });
+                        });
+                        if has_backup {
+                            // Showing our work: a clear can be undone until the next reset.
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Progress was cleared.").size(12.5).color(self.faint_c()));
+                                let on_accent = if dark { ON_EMBER } else { Color32::WHITE };
+                                let ub = egui::Button::new(RichText::new("↩ Undo").size(12.5).strong().color(on_accent))
+                                    .fill(self.accent_c()).corner_radius(CornerRadius::same(255));
+                                if ui.add(ub).on_hover_text("Restore bookmarks and reading positions").clicked() { do_restore = true; }
+                            });
+                        }
+                        ui.separator();
+                        // About & contact: RustBook is open source on GitHub.
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("About & contact").size(14.0).strong().color(self.text_c()));
+                            ui.label(RichText::new("RustBook is free and open source — report issues, grab releases, or say hello on GitHub.").size(12.5).color(self.faint_c()));
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for (lbl, url) in [
+                                ("⌂ Repository", "https://github.com/sudu-mahaththaya/rust-book"),
+                                ("🐛 Report an issue", "https://github.com/sudu-mahaththaya/rust-book/issues"),
+                                ("⬇ Releases", "https://github.com/sudu-mahaththaya/rust-book/releases"),
+                            ] {
+                                let btn = egui::Button::new(RichText::new(lbl).size(13.0).color(self.text_c()))
+                                    .fill(if dark { SURFACE_HIGH } else { SURFACE_L })
+                                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
+                                    .corner_radius(CornerRadius::same(255));
+                                if ui.add(btn).on_hover_text(url).clicked() {
+                                    ui.ctx().open_url(egui::OpenUrl { url: url.to_string(), new_tab: true });
+                                }
+                            }
                         });
                     });
                 if jump_req == Some(4) { ui.scroll_to_rect(lib_resp.response.rect, Some(egui::Align::Center)); }
@@ -3538,6 +3634,20 @@ impl App {
             self.liquid = liquid_local;
             self.persist();
         }
+        if reduce_local != self.reduce_motion {
+            self.reduce_motion = reduce_local;
+            self.persist();
+            self.toast(if self.reduce_motion { "Motion reduced — liquid drift and pulse off" } else { "Motion restored" });
+        }
+        if do_restore {
+            if let Some((bms, positions)) = self.progress_backup.take() {
+                let had = !bms.is_empty() || !positions.is_empty();
+                self.bookmarks = bms;
+                self.saved_pos = positions.into_iter().collect();
+                self.persist();
+                self.toast(if had { "Reading progress restored" } else { "Nothing to restore" });
+            }
+        }
         self.settings_confirm_reset = confirm_local && !do_reset;
         if do_reindex {
             self.search_lower = None;
@@ -3547,13 +3657,15 @@ impl App {
             self.toast("Library index cleared — search will rebuild it on the next query");
         }
         if do_reset {
+            // snapshot first so the Undo banner can restore everything
+            self.progress_backup = Some((self.bookmarks.clone(), self.saved_pos.iter().map(|(k, v)| (k.clone(), *v)).collect()));
             self.bookmarks.clear();
             self.saved_pos.clear();
             self.focus = 0;
             self.focus_block = 0;
             self.settings_confirm_reset = false;
             self.persist();
-            self.toast("Reading progress cleared");
+            self.toast("Reading progress cleared — Undo is in Settings");
         }
         if do_back { self.close_settings(); }
     }
@@ -3714,7 +3826,7 @@ impl eframe::App for App {
             }
         }
         self.handle_keys(&ctx);
-        if self.liquid && ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+        if self.liquid && !self.reduce_motion && ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
             ctx.request_repaint_after(Duration::from_millis(80));
         }
         self.poll_updates();
@@ -3750,6 +3862,7 @@ impl eframe::App for App {
                     // Stitch brand: ember R tile + RustBook + mono version chip
                     {
                         let (brep_rect, bresp) = ui.allocate_exact_size(Vec2::new(150.0, 32.0), Sense::click());
+                        let bresp = bresp.on_hover_text("RustBook — back to library");
                         let p = ui.painter();
                         if bresp.hovered() {
                             p.rect_filled(brep_rect, CornerRadius::same(8), if self.dark { SURFACE } else { SURFACE_L });
@@ -3927,8 +4040,9 @@ let lb = if self.liquid {
                 .order(egui::Order::Foreground)
                 .show(&ctx, |ui| {
                     Frame::new()
-                        .fill(glass_fill(self.dark, 238))
-                        .stroke(Stroke::new(1.0, if self.dark { Color32::from_white_alpha(40) } else { Color32::from_rgba_unmultiplied(30, 20, 40, 30) }))
+                        // Glass belongs on floating controls like this toast — never behind body text.
+                        .fill(glass_fill(self.dark, 205))
+                        .stroke(Stroke::new(1.0, self.accent_c().gamma_multiply(0.35)))
                         .corner_radius(CornerRadius::same(255))
                         .inner_margin(egui::Margin::symmetric(14, 7))
                         .show(ui, |ui| { ui.label(RichText::new(msg).size(13.0)); });
@@ -3956,7 +4070,7 @@ let lb = if self.liquid {
             .frame(Frame::new().fill(self.bg_c()))
             .show(ui, |ui| {
                 let tnow = ui.ctx().input(|i| i.time);
-                glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, if self.zen { 0.55 } else { 1.0 });
+                glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid && !self.reduce_motion, if self.zen { 0.55 } else { 1.0 });
                 match self.screen {
                     Screen::Home => self.home(ui),
                     Screen::Reader => self.reader(ui),
@@ -3984,6 +4098,7 @@ let lb = if self.liquid {
                         ("+ −", "Font size"),
                         ("/  or  Ctrl+K", "Search chapters & full text"),
                         ("Ctrl+,  or  ⚙", "Settings — theme, highlight, typography, voice, library"),
+                        ("Reduce motion", "Settings toggle — stops liquid drift + focus pulse"),
                         ("Ctrl+D", "Bookmark this page"),
                         ("?", "This help"),
                         ("Esc", "Close help · pause · exit zen/settings · back to library"),
@@ -4079,6 +4194,7 @@ fn main() -> eframe::Result {
     let mut opts = eframe::NativeOptions::default();
     opts.viewport = egui::ViewportBuilder::default()
         .with_inner_size([1360.0, 880.0])
+        .with_min_inner_size([600.0, 480.0])
         .with_title("RustBook — offline Rust library");
     // resume last page if we have one
     let mut app_state = load_state();
