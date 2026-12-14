@@ -1,0 +1,548 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RustBook — Library</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FFB4A6',
+        'on-primary': '#660700',
+        'primary-container': '#F36149',
+        'on-primary-container': '#3D0200',
+        'secondary': '#FFB95F',
+        'on-secondary': '#472A00',
+        'secondary-container': '#EE9800',
+        'on-secondary-container': '#5B3800',
+        'tertiary': '#6CD5EC',
+        'on-tertiary': '#00363F',
+        'tertiary-container': '#289EB4',
+        'on-tertiary-container': '#001E24',
+        'error': '#FFB4AB',
+        'on-error': '#690005',
+        'error-container': '#93000A',
+        'on-error-container': '#FFDAD6',
+        'background': '#141219',
+        'on-background': '#E6E0EB',
+        'surface': '#141219',
+        'surface-dim': '#141219',
+        'surface-bright': '#3B3840',
+        'surface-container-lowest': '#0F0D14',
+        'surface-container-low': '#1D1A22',
+        'surface-container': '#211E26',
+        'surface-container-high': '#2B2930',
+        'surface-container-highest': '#36333B',
+        'on-surface': '#E6E0EB',
+        'surface-variant': '#59413D',
+        'on-surface-variant': '#E1BFB9',
+        'outline': '#A88A84',
+        'outline-variant': '#59413D',
+        'inverse-surface': '#E6E0EB',
+        'inverse-on-surface': '#322F37',
+        'inverse-primary': '#AF301D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Albert Sans"', 'sans-serif'],
+        'headline': ['"Albert Sans"', 'sans-serif'],
+        'title': ['"Albert Sans"', 'sans-serif'],
+        'body': ['"Inter Tight"', 'sans-serif'],
+        'label': ['"Inter Tight"', 'sans-serif'],
+        'code': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.75px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'code-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'code-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@500;600;700&amp;family=Inter+Tight:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .hero-bloom {
+      background:
+        radial-gradient(ellipse 68% 90% at 50% 0%, rgba(243, 97, 73, 0.16) 0%, rgba(175, 48, 29, 0.08) 42%, rgba(20, 18, 25, 0) 76%),
+        radial-gradient(circle 280px at 78% 18%, rgba(108, 213, 236, 0.06) 0%, rgba(20, 18, 25, 0) 70%);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-container selection:text-on-primary-container">
+  <div class="min-h-[1024px] flex flex-col bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Top App Shell -->
+    <header class="sticky top-0 z-30 h-14 bg-surface-container-lowest border-b border-outline-variant/40 px-gutter-md flex items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <!-- COMPONENT: button-icon -->
+        <button id="sidebar-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle sidebar" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/40 transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">dock_to_right</span>
+        </button>
+
+        <a href="RustBookLibrary.html" class="flex items-center gap-gutter-sm pl-gutter-xs pr-gutter-sm py-1 rounded-md hover:bg-surface-container-low transition-colors duration-state-change">
+          <span class="w-7 h-7 rounded bg-primary-container text-on-primary-container flex items-center justify-center font-headline text-label-lg font-bold">R</span>
+          <span class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">RustBook</span>
+          <span class="rounded-full bg-surface-container-high px-gutter-sm py-0.5 font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">1.0.13</span>
+        </a>
+      </div>
+
+      <!-- Global Command Search -->
+      <div class="flex-1 flex justify-center max-w-xl">
+        <!-- COMPONENT: searchbar-standard -->
+        <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" onsubmit="return false;" class="flex items-center gap-gutter-sm w-full rounded-full bg-surface-container-low border border-outline-variant/50 px-gutter-md py-1.5 focus-within:border-primary/70 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">search</span>
+          <input id="library-search" type="search" aria-label="Search chapters and full text" placeholder="Search chapters &amp; full text..." class="flex-1 bg-transparent border-none p-0 font-body text-body-md text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none">
+          <kbd class="rounded bg-surface-container-high border border-outline-variant/40 px-1.5 py-0.5 font-code text-code-sm text-on-surface-variant">Ctrl+K</kbd>
+        </form>
+      </div>
+
+      <!-- Right Destination & Utility Controls -->
+      <nav aria-label="Workspace views" class="flex items-center gap-gutter-xs shrink-0">
+        <a href="RustBookLibrary.html" aria-current="page" class="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high text-on-surface border border-outline-variant/60 px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-body-md text-primary" aria-hidden="true">library_books</span>
+          <span data-design-text-token="label-md">Library</span>
+        </a>
+        <a href="../rustbook-reader/RustBookReader.html" class="inline-flex items-center gap-1.5 rounded-full text-on-surface-variant px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-low hover:text-on-surface">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-md">Read</span>
+        </a>
+        <button type="button" aria-label="Keyboard shortcuts" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-on-surface-variant transition-colors duration-state-change hover:bg-surface-container-low hover:text-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">help</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <div class="flex-1 flex min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Collapsible Left Chapter Tree Sidebar -->
+      <aside id="chapter-sidebar" class="w-72 shrink-0 min-h-[1024px] bg-surface-container-lowest border-r border-outline-variant/40 flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+        <div class="p-gutter-md border-b border-outline-variant/30 flex items-center justify-between gap-gutter-sm">
+          <div>
+            <p class="font-label text-label-sm text-outline uppercase" data-design-text-token="label-sm">Offline Library</p>
+            <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">read at the speed of focus</p>
+          </div>
+          <span class="rounded-full bg-surface-container-low border border-outline-variant/40 px-gutter-sm py-0.5 font-code text-code-sm text-on-surface-variant tabular-nums" data-design-text-token="code-sm">18 books</span>
+        </div>
+
+        <nav aria-label="Book chapters" class="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-gutter-xs">
+          <!-- Collapsed Books -->
+          <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-body-md text-outline shrink-0" aria-hidden="true">chevron_right</span>
+              <span class="font-label text-label-md truncate" data-design-text-token="label-md">The Rust Programming Language</span>
+            </span>
+            <span class="font-code text-code-sm text-outline tabular-nums shrink-0">111</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-body-md text-outline shrink-0" aria-hidden="true">chevron_right</span>
+              <span class="font-label text-label-md truncate" data-design-text-token="label-md">Rust by Example</span>
+            </span>
+            <span class="font-code text-code-sm text-outline tabular-nums shrink-0">197</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-body-md text-outline shrink-0" aria-hidden="true">chevron_right</span>
+              <span class="font-label text-label-md truncate" data-design-text-token="label-md">The Rust Reference</span>
+            </span>
+            <span class="font-code text-code-sm text-outline tabular-nums shrink-0">120</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-body-md text-outline shrink-0" aria-hidden="true">chevron_right</span>
+              <span class="font-label text-label-md truncate" data-design-text-token="label-md">The Nomicon</span>
+            </span>
+            <span class="font-code text-code-sm text-outline tabular-nums shrink-0">62</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-body-md text-outline shrink-0" aria-hidden="true">chevron_right</span>
+              <span class="font-label text-label-md truncate" data-design-text-token="label-md">Edition Guide</span>
+            </span>
+            <span class="font-code text-code-sm text-outline tabular-nums shrink-0">54</span>
+          </button>
+
+          <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-body-md text-outline shrink-0" aria-hidden="true">chevron_right</span>
+              <span class="font-label text-label-md truncate" data-design-text-token="label-md">The Embedded Rust Book</span>
+            </span>
+            <span class="font-code text-code-sm text-outline tabular-nums shrink-0">44</span>
+          </button>
+
+          <!-- Expanded Active Book -->
+          <div class="mt-gutter-xs pt-gutter-xs border-t border-outline-variant/30">
+            <button type="button" class="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-2 rounded text-left bg-surface-container-low text-on-surface">
+              <span class="flex items-center gap-gutter-sm min-w-0">
+                <span class="material-symbols-outlined text-body-md text-primary shrink-0" aria-hidden="true">expand_more</span>
+                <span class="font-label text-label-md truncate" data-design-text-token="label-md">The Rust Book (rustup)</span>
+              </span>
+              <span class="font-code text-code-sm text-primary tabular-nums shrink-0">25%</span>
+            </button>
+
+            <div class="mt-gutter-xs ml-gutter-md pl-gutter-sm border-l border-outline-variant/40 flex flex-col gap-0.5">
+              <a href="../rustbook-reader/RustBookReader.html" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded bg-primary-container/15 text-primary font-label text-label-md">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">play_arrow</span>
+                <span class="truncate" data-design-text-token="label-md">The Rust Programming Language</span>
+              </a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">Foreword</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">Introduction</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">1. Getting Started</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">2. Programming a Guessing Game</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">3. Common Programming Concepts</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">4. Understanding Ownership</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">5. Using Structs</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">6. Enums and Pattern Matching</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">7. Packages, Crates, and Modules</a>
+              <a href="../rustbook-reader/RustBookReader.html" class="px-gutter-sm py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-body text-body-sm transition-colors duration-state-change">8. Common Collections</a>
+            </div>
+          </div>
+        </nav>
+      </aside>
+
+      <!-- Main Library Content -->
+      <main class="flex-1 flex flex-col">
+
+        <!-- Hero Bloom Header -->
+        <section class="hero-bloom border-b border-outline-variant/30 px-gutter-xl py-gutter-xl">
+          <div class="max-w-6xl mx-auto flex flex-col gap-gutter-lg">
+            <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg">
+              <div class="max-w-2xl">
+                <div class="flex items-center gap-gutter-sm mb-gutter-sm">
+                  <span class="rounded-full bg-primary-container/15 border border-primary-container/30 px-gutter-sm py-0.5 font-label text-label-sm text-primary" data-design-text-token="label-sm">Offline Rust Library</span>
+                  <span class="font-code text-code-sm text-outline" data-design-text-token="code-sm">rustc 1.99.1 · edition 2024</span>
+                </div>
+                <!-- COMPONENT: typography-display -->
+                <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-display text-display-lg text-on-surface">RustBook</h1>
+                <p class="font-body text-body-md text-on-surface-variant mt-gutter-sm text-pretty" data-design-text-token="body-md">
+                  Pick a book, press Space, and read with the moving word. Use <code class="font-code text-code-sm text-on-surface bg-surface-container-high px-1.5 py-0.5 rounded-sm">← →</code> to step words, <code class="font-code text-code-sm text-on-surface bg-surface-container-high px-1.5 py-0.5 rounded-sm">↑ ↓</code> for paragraphs, or <code class="font-code text-code-sm text-on-surface bg-surface-container-high px-1.5 py-0.5 rounded-sm">F</code> for focus mode.
+                </p>
+              </div>
+
+              <!-- Continue & Surprise Actions -->
+              <div class="flex flex-wrap items-center gap-gutter-sm">
+                <!-- COMPONENT: button-with-icon -->
+                <a href="../rustbook-reader/RustBookReader.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm rounded-full bg-primary-container text-on-primary-container px-gutter-lg py-2.5 font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary hover:text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">play_arrow</span>
+                  <span data-design-text-token="label-lg">Continue: The Rust Book (25%)</span>
+                </a>
+
+                <!-- COMPONENT: button-secondary -->
+                <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm rounded-full bg-surface-container-high text-on-surface border border-outline-variant px-gutter-md py-2.5 font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-body-lg text-secondary" aria-hidden="true">casino</span>
+                  <span data-design-text-token="label-lg">Surprise me</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Filter Bar & Duplicate-Free Source Toggle -->
+            <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm">
+              <div class="flex flex-wrap items-center gap-gutter-sm" role="group" aria-label="Filter library">
+                <!-- COMPONENT: chip-filter-active -->
+                <button data-filter="all" data-component-id="chip-filter-active" data-component-type="chip" data-component-variant="filter" aria-pressed="true" type="button" class="filter-chip inline-flex items-center gap-gutter-xs rounded-full bg-primary-container text-on-primary-container px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change">
+                  <span data-design-text-token="label-md">All books</span>
+                </button>
+                <!-- COMPONENT: chip-action -->
+                <button data-filter="books" data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="filter-chip inline-flex items-center gap-gutter-xs rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-high hover:text-on-surface">
+                  <span data-design-text-token="label-md">Books</span>
+                </button>
+                <button data-filter="rustdoc" data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="filter-chip inline-flex items-center gap-gutter-xs rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-high hover:text-on-surface">
+                  <span class="material-symbols-outlined text-body-md text-tertiary" aria-hidden="true">code</span>
+                  <span data-design-text-token="label-md">rustdoc APIs</span>
+                </button>
+                <!-- COMPONENT: chip-with-icon -->
+                <button data-filter="saved" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="filter-chip inline-flex items-center gap-gutter-xs rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-high hover:text-on-surface">
+                  <span class="material-symbols-outlined text-body-md text-secondary" aria-hidden="true">star</span>
+                  <span data-design-text-token="label-md">Saved</span>
+                </button>
+              </div>
+
+              <label class="inline-flex items-center gap-gutter-sm cursor-pointer select-none">
+                <input id="show-rustup" type="checkbox" class="rounded bg-surface-container-low border-outline-variant text-primary-container focus:ring-primary">
+                <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Show local rustup duplicates</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Differentiated Book Catalog Grid -->
+        <section class="flex-1 px-gutter-xl py-gutter-lg">
+          <div class="max-w-6xl mx-auto">
+            <div id="book-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-stretch">
+
+              <!-- Card 1: The Rust Programming Language -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books saved" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-primary-container/15 border border-primary-container/30 flex items-center justify-center text-primary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">menu_book</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-primary transition-colors duration-state-change" data-design-text-token="title-md">The Rust Programming Language</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">The book — ownership, borrowing, lifetimes, traits, and iterators.</p>
+                  </div>
+                </header>
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="w-full h-1 rounded-full bg-surface-container-highest overflow-hidden">
+                    <div class="h-full w-1/4 bg-primary-container rounded-full"></div>
+                  </div>
+                  <footer class="flex items-center justify-between">
+                    <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">111 pages · 25% read</span>
+                    <span class="font-label text-label-sm text-primary" data-design-text-token="label-sm">In progress</span>
+                  </footer>
+                </div>
+              </a>
+
+              <!-- Card 2: Rust by Example -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books saved" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-primary-container/15 border border-primary-container/30 flex items-center justify-center text-primary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">terminal</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-primary transition-colors duration-state-change" data-design-text-token="title-md">Rust by Example</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">200+ runnable mini-examples, one concept per page.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">197 pages</span>
+                  <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Core Book</span>
+                </footer>
+              </a>
+
+              <!-- Card 3: The Rust Reference -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-primary-container/15 border border-primary-container/30 flex items-center justify-center text-primary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">gavel</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-primary transition-colors duration-state-change" data-design-text-token="title-md">The Rust Reference</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">Precise language specification, grammar, and memory model.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">120 pages</span>
+                  <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Specification</span>
+                </footer>
+              </a>
+
+              <!-- Card 4: The Nomicon -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-secondary-container/15 border border-secondary-container/30 flex items-center justify-center text-secondary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">memory</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-secondary transition-colors duration-state-change" data-design-text-token="title-md">The Nomicon</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">Unsafe Rust: UB, transmutation, variance, and FFI internals.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">62 pages</span>
+                  <span class="font-label text-label-sm text-secondary" data-design-text-token="label-sm">Unsafe &amp; FFI</span>
+                </footer>
+              </a>
+
+              <!-- Card 5: Edition Guide -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-secondary-container/15 border border-secondary-container/30 flex items-center justify-center text-secondary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">history_edu</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-secondary transition-colors duration-state-change" data-design-text-token="title-md">Edition Guide</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">2024 / 2021 / 2018 edition migrations and language features.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">54 pages</span>
+                  <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Guide</span>
+                </footer>
+              </a>
+
+              <!-- Card 6: The Embedded Rust Book -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-secondary-container/15 border border-secondary-container/30 flex items-center justify-center text-secondary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">developer_board</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-secondary transition-colors duration-state-change" data-design-text-token="title-md">The Embedded Rust Book</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">No_std, interrupts, DMA, and concurrency on microcontrollers.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">44 pages</span>
+                  <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Embedded</span>
+                </footer>
+              </a>
+
+              <!-- Card 7: The Cargo Book -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="books" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-secondary-container/15 border border-secondary-container/30 flex items-center justify-center text-secondary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">inventory_2</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-secondary transition-colors duration-state-change" data-design-text-token="title-md">The Cargo Book</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">Build tool: manifests, features, workspaces, and publishing.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">9 pages</span>
+                  <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Tooling</span>
+                </footer>
+              </a>
+
+              <!-- Card 8: std — Standard Library API -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="rustdoc" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-tertiary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tertiary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-tertiary-container/15 border border-tertiary-container/30 flex items-center justify-center text-tertiary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">data_object</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-tertiary transition-colors duration-state-change" data-design-text-token="title-md">std — Standard Library API</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">Every type, trait, and function in std. Use Ctrl+K to jump.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">1 index</span>
+                  <span class="font-label text-label-sm text-tertiary" data-design-text-token="label-sm">rustdoc</span>
+                </footer>
+              </a>
+
+              <!-- Card 9: core & alloc APIs -->
+              <a href="../rustbook-reader/RustBookReader.html" data-category="rustdoc" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="book-card group h-full rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change hover:bg-surface-container hover:border-tertiary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tertiary">
+                <header class="flex items-start gap-gutter-md">
+                  <div class="w-10 h-10 shrink-0 rounded bg-tertiary-container/15 border border-tertiary-container/30 flex items-center justify-center text-tertiary">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">deployed_code</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-title text-title-md text-on-surface group-hover:text-tertiary transition-colors duration-state-change" data-design-text-token="title-md">core &amp; alloc — Crate APIs</h3>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">no_std fundamentals, Box, Vec, String, and proc_macro types.</p>
+                  </div>
+                </header>
+                <footer class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant/25">
+                  <span class="font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">29 pages</span>
+                  <span class="font-label text-label-sm text-tertiary" data-design-text-token="label-sm">rustdoc</span>
+                </footer>
+              </a>
+
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var sidebar = document.getElementById('chapter-sidebar');
+      var toggle = document.getElementById('sidebar-toggle');
+      if (toggle && sidebar) {
+        toggle.addEventListener('click', function () {
+          sidebar.classList.toggle('hidden');
+        });
+      }
+
+      var chips = document.querySelectorAll('.filter-chip');
+      var cards = document.querySelectorAll('.book-card');
+      chips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          var filter = chip.getAttribute('data-filter');
+          chips.forEach(function (c) {
+            c.setAttribute('aria-pressed', 'false');
+            c.className = 'filter-chip inline-flex items-center gap-gutter-xs rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-high hover:text-on-surface';
+          });
+          chip.setAttribute('aria-pressed', 'true');
+          chip.className = 'filter-chip inline-flex items-center gap-gutter-xs rounded-full bg-primary-container text-on-primary-container px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change';
+
+          cards.forEach(function (card) {
+            var cats = card.getAttribute('data-category') || '';
+            if (filter === 'all' || cats.indexOf(filter) !== -1) {
+              card.classList.remove('hidden');
+            } else {
+              card.classList.add('hidden');
+            }
+          });
+        });
+      });
+
+      var search = document.getElementById('library-search');
+      if (search) {
+        document.addEventListener('keydown', function (e) {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            search.focus();
+          }
+        });
+        search.addEventListener('input', function () {
+          var q = search.value.trim().toLowerCase();
+          cards.forEach(function (card) {
+            var text = card.textContent.toLowerCase();
+            card.classList.toggle('hidden', q !== '' && text.indexOf(q) === -1);
+          });
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

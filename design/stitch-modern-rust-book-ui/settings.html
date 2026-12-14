@@ -1,0 +1,452 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RustBook — Settings &amp; Theme Preferences</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FFB4A6',
+        'on-primary': '#660700',
+        'primary-container': '#F36149',
+        'on-primary-container': '#3D0200',
+        'secondary': '#FFB95F',
+        'on-secondary': '#472A00',
+        'secondary-container': '#EE9800',
+        'on-secondary-container': '#5B3800',
+        'tertiary': '#6CD5EC',
+        'on-tertiary': '#00363F',
+        'tertiary-container': '#289EB4',
+        'on-tertiary-container': '#001E24',
+        'error': '#FFB4AB',
+        'on-error': '#690005',
+        'error-container': '#93000A',
+        'on-error-container': '#FFDAD6',
+        'background': '#141219',
+        'on-background': '#E6E0EB',
+        'surface': '#141219',
+        'surface-dim': '#141219',
+        'surface-bright': '#3B3840',
+        'surface-container-lowest': '#0F0D14',
+        'surface-container-low': '#1D1A22',
+        'surface-container': '#211E26',
+        'surface-container-high': '#2B2930',
+        'surface-container-highest': '#36333B',
+        'on-surface': '#E6E0EB',
+        'surface-variant': '#59413D',
+        'on-surface-variant': '#E1BFB9',
+        'outline': '#A88A84',
+        'outline-variant': '#59413D',
+        'inverse-surface': '#E6E0EB',
+        'inverse-on-surface': '#322F37',
+        'inverse-primary': '#AF301D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Albert Sans"', 'sans-serif'],
+        'headline': ['"Albert Sans"', 'sans-serif'],
+        'title': ['"Albert Sans"', 'sans-serif'],
+        'body': ['"Inter Tight"', 'sans-serif'],
+        'label': ['"Inter Tight"', 'sans-serif'],
+        'code': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.75px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'code-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'code-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@500;600;700&amp;family=Inter+Tight:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-container selection:text-on-primary-container">
+  <div class="min-h-[1024px] flex flex-col bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Top App Shell (shared with Library & Reader) -->
+    <header class="sticky top-0 z-30 h-14 bg-surface-container-lowest border-b border-outline-variant/40 px-gutter-md flex items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <!-- COMPONENT: button-icon -->
+        <button id="sidebar-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle sidebar" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/40 transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">dock_to_right</span>
+        </button>
+
+        <a href="../rustbook-library/RustBookLibrary.html" class="flex items-center gap-gutter-sm pl-gutter-xs pr-gutter-sm py-1 rounded-md hover:bg-surface-container-low transition-colors duration-state-change">
+          <span class="w-7 h-7 rounded bg-primary-container text-on-primary-container flex items-center justify-center font-headline text-label-lg font-bold">R</span>
+          <span class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">RustBook</span>
+          <span class="rounded-full bg-surface-container-high px-gutter-sm py-0.5 font-code text-code-sm text-outline tabular-nums" data-design-text-token="code-sm">1.0.13</span>
+        </a>
+      </div>
+
+      <!-- Global Command Search -->
+      <div class="flex-1 flex justify-center max-w-xl">
+        <!-- COMPONENT: searchbar-standard -->
+        <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" onsubmit="return false;" class="flex items-center gap-gutter-sm w-full rounded-full bg-surface-container-low border border-outline-variant/50 px-gutter-md py-1.5 focus-within:border-primary/70 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">search</span>
+          <input type="search" aria-label="Search chapters and full text" placeholder="Search chapters &amp; full text..." class="flex-1 bg-transparent border-none p-0 font-body text-body-md text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none">
+          <kbd class="rounded bg-surface-container-high border border-outline-variant/40 px-1.5 py-0.5 font-code text-code-sm text-on-surface-variant">Ctrl+K</kbd>
+        </form>
+      </div>
+
+      <!-- Right Destination & Utility Controls -->
+      <nav aria-label="Workspace views" class="flex items-center gap-gutter-xs shrink-0">
+        <a href="../rustbook-library/RustBookLibrary.html" class="inline-flex items-center gap-1.5 rounded-full text-on-surface-variant px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-low hover:text-on-surface">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">library_books</span>
+          <span data-design-text-token="label-md">Library</span>
+        </a>
+        <a href="../rustbook-reader/RustBookReader.html" class="inline-flex items-center gap-1.5 rounded-full text-on-surface-variant px-gutter-md py-1.5 font-label text-label-md transition-colors duration-state-change hover:bg-surface-container-low hover:text-on-surface">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-md">Read</span>
+        </a>
+        <a href="RustBookSettings.html" aria-current="page" aria-label="Settings and preferences" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-primary border border-outline-variant/60 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">settings</span>
+        </a>
+      </nav>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <div class="flex-1 flex min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Left Settings Category Sidebar -->
+      <aside id="chapter-sidebar" class="w-72 shrink-0 min-h-[1024px] bg-surface-container-lowest border-r border-outline-variant/40 flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+        <div class="p-gutter-md border-b border-outline-variant/30 flex items-center justify-between gap-gutter-sm">
+          <div>
+            <p class="font-label text-label-sm text-outline uppercase" data-design-text-token="label-sm">Preferences</p>
+            <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Saved locally to config</p>
+          </div>
+          <span class="rounded-full bg-surface-container-low border border-outline-variant/40 px-gutter-sm py-0.5 font-code text-code-sm text-on-surface-variant" data-design-text-token="code-sm">v1.0.13</span>
+        </div>
+
+        <nav aria-label="Settings sections" class="flex-1 p-gutter-sm flex flex-col gap-gutter-xs">
+          <a href="#theme-section" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded bg-primary-container/15 text-primary font-label text-label-md">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">palette</span>
+            <span data-design-text-token="label-md">Theme &amp; Highlight</span>
+          </a>
+          <a href="#typography-section" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-body-md text-outline" aria-hidden="true">text_fields</span>
+            <span data-design-text-token="label-md">Reading Typography</span>
+          </a>
+          <a href="#audio-section" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-body-md text-outline" aria-hidden="true">record_voice_over</span>
+            <span data-design-text-token="label-md">Audio &amp; Speed Reading</span>
+          </a>
+          <a href="#library-section" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-body-md text-outline" aria-hidden="true">folder_open</span>
+            <span data-design-text-token="label-md">Offline Library &amp; rustup</span>
+          </a>
+        </nav>
+
+        <div class="p-gutter-md border-t border-outline-variant/30">
+          <a href="../rustbook-reader/RustBookReader.html" class="inline-flex items-center gap-gutter-xs font-label text-label-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+            <span data-design-text-token="label-md">Back to Reader</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Settings Content -->
+      <main class="flex-1 px-gutter-xl py-gutter-xl">
+        <div class="max-w-3xl mx-auto flex flex-col gap-section">
+
+          <!-- Header -->
+          <header class="flex flex-col gap-gutter-xs pb-gutter-lg border-b border-outline-variant/30">
+            <!-- COMPONENT: typography-display -->
+            <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-display text-display-lg text-on-surface">Settings &amp; Theme Preferences</h1>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Customize your reading surface, moving-word highlight, TTS voice defaults, and local rustup paths.
+            </p>
+          </header>
+
+          <!-- 1. Theme & Highlight -->
+          <section id="theme-section" class="flex flex-col gap-gutter-lg">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Theme &amp; Appearance</h2>
+              <p class="font-body text-body-sm text-outline mt-gutter-xs" data-design-text-token="body-sm">Choose a low-glare reading palette and how the active spoken word is highlighted.</p>
+            </div>
+
+            <!-- Theme Preset Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+              <button type="button" data-theme-card="dark" class="theme-card text-left rounded-md bg-surface-container border-2 border-primary-container p-gutter-md flex flex-col justify-between gap-gutter-md transition-colors duration-state-change">
+                <div class="flex items-center justify-between">
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Editorial Dark</span>
+                  <span class="material-symbols-outlined text-body-lg text-primary" aria-hidden="true" style="font-variation-settings: &#39;FILL&#39; 1;">check_circle</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="w-6 h-6 rounded-sm bg-surface border border-outline-variant/60"></span>
+                  <span class="w-6 h-6 rounded-sm bg-surface-container-high border border-outline-variant/60"></span>
+                  <span class="w-6 h-6 rounded-sm bg-primary-container"></span>
+                  <span class="w-6 h-6 rounded-sm bg-tertiary"></span>
+                </div>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Deep plum-void &amp; warm ember</span>
+              </button>
+
+              <button type="button" data-theme-card="oled" class="theme-card text-left rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md hover:bg-surface-container transition-colors duration-state-change">
+                <div class="flex items-center justify-between">
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Obsidian Contrast</span>
+                  <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">radio_button_unchecked</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="w-6 h-6 rounded-sm bg-surface-container-lowest border border-outline-variant/60"></span>
+                  <span class="w-6 h-6 rounded-sm bg-surface-container border border-outline-variant/60"></span>
+                  <span class="w-6 h-6 rounded-sm bg-secondary-container"></span>
+                  <span class="w-6 h-6 rounded-sm bg-on-surface"></span>
+                </div>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Crisp ink with amber focus</span>
+              </button>
+
+              <button type="button" data-theme-card="paper" class="theme-card text-left rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col justify-between gap-gutter-md hover:bg-surface-container transition-colors duration-state-change">
+                <div class="flex items-center justify-between">
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Warm Paper</span>
+                  <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">radio_button_unchecked</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="w-6 h-6 rounded-sm bg-inverse-surface border border-outline-variant/60"></span>
+                  <span class="w-6 h-6 rounded-sm bg-on-surface-variant border border-outline-variant/60"></span>
+                  <span class="w-6 h-6 rounded-sm bg-inverse-primary"></span>
+                  <span class="w-6 h-6 rounded-sm bg-inverse-on-surface"></span>
+                </div>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Daylight sepia-paper mode</span>
+              </button>
+            </div>
+
+            <!-- Moving-Word Highlight Style + Live Preview -->
+            <div class="rounded-md bg-surface-container-low border border-outline-variant/40 p-gutter-md flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+                <div>
+                  <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Moving-Word Highlight</h3>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Visual style for the active word during TTS or RSVP playback.</p>
+                </div>
+                <div class="flex items-center gap-gutter-xs" role="group" aria-label="Highlight style">
+                  <button type="button" data-hl="pill" class="hl-chip rounded-full bg-primary-container text-on-primary-container px-gutter-md py-1 font-label text-label-md">Ember pill</button>
+                  <button type="button" data-hl="underline" class="hl-chip rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1 font-label text-label-md hover:text-on-surface">Underline</button>
+                  <button type="button" data-hl="glow" class="hl-chip rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1 font-label text-label-md hover:text-on-surface">Soft tint</button>
+                </div>
+              </div>
+
+              <div class="rounded bg-surface border border-outline-variant/30 px-gutter-md py-gutter-md">
+                <p class="font-body text-body-lg text-on-surface-variant">
+                  High-level ergonomics and low-level control are often at odds in
+                  <mark id="hl-preview" class="rounded-sm bg-primary-container text-on-primary-container px-1.5 py-0.5 font-medium">programming</mark>
+                  language design; Rust challenges that conflict.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Reading Typography -->
+          <section id="typography-section" class="flex flex-col gap-gutter-md pt-gutter-lg border-t border-outline-variant/30">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Reading Typography</h2>
+              <p class="font-body text-body-sm text-outline mt-gutter-xs" data-design-text-token="body-sm">Tune text size, line spacing, and column width for long study sessions.</p>
+            </div>
+
+            <div class="rounded-md bg-surface-container-low border border-outline-variant/40 divide-y divide-outline-variant/30">
+              <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Reader font size</p>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Applies to book prose; inline code scales proportionally.</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <button id="size-dec" type="button" class="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant/50 text-on-surface font-label text-label-md hover:bg-surface-container-highest">A-</button>
+                  <span id="size-val" class="font-code text-code-md text-on-surface tabular-nums w-12 text-center" data-design-text-token="code-md">18px</span>
+                  <button id="size-inc" type="button" class="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant/50 text-on-surface font-label text-label-md hover:bg-surface-container-highest">A+</button>
+                </div>
+              </div>
+
+              <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Column measure</p>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Narrower columns reduce eye travel across wide monitors.</p>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <button type="button" class="rounded-full bg-primary-container text-on-primary-container px-gutter-md py-1 font-label text-label-md">Narrow (65ch)</button>
+                  <button type="button" class="rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1 font-label text-label-md hover:text-on-surface">Wide (80ch)</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Audio & Speed Reading -->
+          <section id="audio-section" class="flex flex-col gap-gutter-md pt-gutter-lg border-t border-outline-variant/30">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Audio &amp; Speed Reading</h2>
+              <p class="font-body text-body-sm text-outline mt-gutter-xs" data-design-text-token="body-sm">Default speech rate, voice model, and scroll tracking behavior.</p>
+            </div>
+
+            <div class="rounded-md bg-surface-container-low border border-outline-variant/40 divide-y divide-outline-variant/30">
+              <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Default reading speed</p>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Adjusts both TTS cadence and moving-word pacing.</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <input id="pref-wpm" type="range" min="60" max="240" value="95" aria-label="Default reading speed" class="w-32 accent-primary-container cursor-pointer">
+                  <span id="pref-wpm-val" class="font-code text-code-md text-primary tabular-nums w-16 text-right" data-design-text-token="code-md">95 wpm</span>
+                </div>
+              </div>
+
+              <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Narrator voice</p>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Offline neural voice used when pressing Space.</p>
+                </div>
+                <select aria-label="Narrator voice" class="rounded-full bg-surface-container-high border border-outline-variant/50 px-gutter-md py-1.5 font-label text-label-md text-on-surface focus:border-primary focus:ring-0">
+                  <option selected>Ryan (Natural US)</option>
+                  <option>Sonia (Clear UK)</option>
+                  <option>Aria (Warm US)</option>
+                  <option>Guy (Crisp US)</option>
+                </select>
+              </div>
+
+              <label class="p-gutter-md flex items-center justify-between gap-gutter-md cursor-pointer">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Pause briefly on inline code blocks</p>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Adds a 250ms beat before reading Rust syntax tokens.</p>
+                </div>
+                <input type="checkbox" checked class="w-5 h-5 rounded bg-surface-container-high border-outline-variant text-primary-container focus:ring-primary">
+              </label>
+            </div>
+          </section>
+
+          <!-- 4. Offline Library & rustup -->
+          <section id="library-section" class="flex flex-col gap-gutter-md pt-gutter-lg border-t border-outline-variant/30">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Offline Library &amp; rustup</h2>
+              <p class="font-body text-body-sm text-outline mt-gutter-xs" data-design-text-token="body-sm">Manage local toolchain documentation paths and reading history.</p>
+            </div>
+
+            <div class="rounded-md bg-surface-container-low border border-outline-variant/40 divide-y divide-outline-variant/30">
+              <div class="p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between gap-gutter-md">
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Local rustup docs directory</p>
+                  <button type="button" class="rounded-full bg-surface-container-high border border-outline-variant/50 px-gutter-md py-1 font-label text-label-md text-on-surface hover:bg-surface-container-highest transition-colors duration-state-change">Re-index library</button>
+                </div>
+                <code class="font-code text-code-sm text-tertiary bg-surface px-gutter-sm py-2 rounded border border-outline-variant/30 block truncate">~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/share/doc/rust/html</code>
+              </div>
+
+              <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-error" data-design-text-token="label-lg">Reset reading progress</p>
+                  <p class="font-body text-body-sm text-outline" data-design-text-token="body-sm">Clears saved bookmarks and per-book word positions.</p>
+                </div>
+                <button type="button" class="rounded-full bg-error-container text-on-error-container px-gutter-md py-1.5 font-label text-label-md hover:opacity-90 transition-opacity duration-state-change">Clear progress</button>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var sidebar = document.getElementById('chapter-sidebar');
+      var toggle = document.getElementById('sidebar-toggle');
+      if (toggle && sidebar) {
+        toggle.addEventListener('click', function () {
+          sidebar.classList.toggle('hidden');
+        });
+      }
+
+      var wpm = document.getElementById('pref-wpm');
+      var wpmVal = document.getElementById('pref-wpm-val');
+      if (wpm && wpmVal) {
+        wpm.addEventListener('input', function () {
+          wpmVal.textContent = wpm.value + ' wpm';
+        });
+      }
+
+      var size = 18;
+      var sizeVal = document.getElementById('size-val');
+      var dec = document.getElementById('size-dec');
+      var inc = document.getElementById('size-inc');
+      if (dec && inc && sizeVal) {
+        dec.addEventListener('click', function () {
+          if (size > 14) { size -= 1; sizeVal.textContent = size + 'px'; }
+        });
+        inc.addEventListener('click', function () {
+          if (size < 26) { size += 1; sizeVal.textContent = size + 'px'; }
+        });
+      }
+
+      var hlChips = document.querySelectorAll('.hl-chip');
+      var hlPreview = document.getElementById('hl-preview');
+      hlChips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          var mode = chip.getAttribute('data-hl');
+          hlChips.forEach(function (c) {
+            c.className = 'hl-chip rounded-full bg-surface-container-high text-on-surface-variant border border-outline-variant/50 px-gutter-md py-1 font-label text-label-md hover:text-on-surface';
+          });
+          chip.className = 'hl-chip rounded-full bg-primary-container text-on-primary-container px-gutter-md py-1 font-label text-label-md';
+          if (hlPreview) {
+            if (mode === 'pill') {
+              hlPreview.className = 'rounded-sm bg-primary-container text-on-primary-container px-1.5 py-0.5 font-medium';
+            } else if (mode === 'underline') {
+              hlPreview.className = 'bg-transparent text-primary underline decoration-primary decoration-2 underline-offset-4 font-medium';
+            } else {
+              hlPreview.className = 'rounded-sm bg-primary-container/20 text-primary px-1.5 py-0.5 font-medium';
+            }
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

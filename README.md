@@ -11,10 +11,11 @@
 </p>
 
 
-A **native Linux app written entirely in Rust** (egui/eframe, same framework and
-design language as [ytm-rs](https://github.com/grapedjuice/ytm-rs): near-black
-plum surfaces `rgb(12,10,14)`, red accent `rgb(255,48,72)`, glassy rounded
-widgets, slim sidebar, pill buttons, and a **player-style bottom bar** — here
+A **native Linux app written entirely in Rust** (egui/eframe) with the
+**"Editorial Dark"** UI from the Stitch mocks in [`design/`](design/README.md):
+deep plum-void surfaces `#141219`, warm ember accent `#F36149`, amber/cyan
+category accents, Albert Sans / Inter Tight / Spline Sans Mono type, a slim
+280px chapter sidebar, pill buttons, and a **player-style bottom bar** — here
 the "player" plays your reading like karaoke).
 
 The complete Rust documentation lives on this machine — **no network needed**:
@@ -110,7 +111,8 @@ chapter tree. Dark by default, ☀/☾ toggle in the top bar.
 - 🎯 **Moving word focus** — one lit word on the focus line; scrolling, arrow keys, clicking a word, or pressing play all move the read position together. Distant text dims so your eyes stay on the now-word.
 - 🎧 **Human-like AI narration** — two tiny on-device neural voices — Ryan ♂ warm male ⭐ and Lily ♀ clear female — read sentence-by-sentence, synced word-by-word to the lit word. No cloud, no robotic TTS — several × real-time on CPU.
 - 🔎 **Search everywhere** — chapter titles + full text of all converted books (`Ctrl+K`); bookmarks (`Ctrl+D`); resumes last page/word.
-- 🪟 **Glass UI** — translucent panels over a slow-drifting *liquid* background (crimson/violet/ember blobs on 20–40s cycles, alpha-capped so the text column stays calm; 🌊 toggles it), ytm-rs design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
+- 🪟 **Glass UI** — translucent panels over a slow-drifting *liquid* background (crimson/violet/ember blobs on 20–40s cycles, alpha-capped so the text column stays calm; 🌊 toggles it), Editorial Dark design language; dark/light; native ~9 MB egui binary, no Electron/Python runtime.
+- ⚙ **Settings screen** (`Ctrl+,`) — Editorial Dark / Obsidian Contrast / Warm Paper themes, moving-word highlight style (ember pill / underline / soft tint), font size + column measure, voice & speed defaults, rustup path + re-index, clear-progress reset; everything persists locally.
 
 Command line:
 
@@ -167,6 +169,8 @@ containing `library/` and `tts/`).
 
 ```
 src/main.rs          the whole app (Rust): UI, HTML parser, focus engine, on-device AI voice worker (Piper VITS models)
+design/              Stitch UI source mocks (library/reader/settings HTML + token sheet) this UI implements
+assets/fonts/        bundled Albert Sans / Inter Tight / Spline Sans Mono (OFL)
 tts/                 bundled offline Piper binary + voices (gitignored):
                        en_US-ryan-high ⭐ default male — warmest, most human (~120 MB)
                        en_US-ljspeech-high — Lily, top female voice (~110 MB); the two narrators auto-fall-back to each other

@@ -23,22 +23,149 @@ use egui::{
 };
 use serde::{Deserialize, Serialize};
 
-// ---- ytm-rs design tokens (src/theme.rs) ----
-const BG: Color32 = Color32::from_rgb(12, 10, 14);
-const SURFACE: Color32 = Color32::from_rgb(28, 24, 32);
-const TEXT: Color32 = Color32::from_rgb(242, 240, 245);
-const TEXT_DIM: Color32 = Color32::from_rgb(178, 172, 186);
-const TEXT_FAINT: Color32 = Color32::from_rgb(130, 124, 140);
-const RED: Color32 = Color32::from_rgb(255, 48, 72); // ytm-rs accent
-const RED_SOFT: Color32 = Color32::from_rgb(255, 110, 128);
-const BG_L: Color32 = Color32::from_rgb(246, 244, 248);
-const TEXT_L: Color32 = Color32::from_rgb(22, 20, 26);
-const DIM_L: Color32 = Color32::from_rgb(86, 82, 94);
-const FAINT_L: Color32 = Color32::from_rgb(124, 118, 132);
-const SURFACE_L: Color32 = Color32::from_rgb(237, 234, 240);
+// ---- "RustBook Editorial Dark" design tokens (Stitch export; see design/) ----
+// Deep plum-void surfaces stepped tonally, warm Rust-ember accent, amber for
+// the secondary (unsafe/guide/tooling) category, cyan-teal for rustdoc APIs.
+const BG: Color32 = Color32::from_rgb(20, 18, 25); // #141219 surface
+const SURFACE_LOWEST: Color32 = Color32::from_rgb(15, 13, 20); // #0F0D14 chrome/sidebar
+const SURFACE: Color32 = Color32::from_rgb(29, 26, 34); // #1D1A22 container-low (cards)
+const SURFACE_CONTAINER: Color32 = Color32::from_rgb(33, 30, 38); // #211E26
+const SURFACE_HIGH: Color32 = Color32::from_rgb(43, 41, 48); // #2B2930 hover/active
+const SURFACE_HIGHEST: Color32 = Color32::from_rgb(54, 51, 59); // #36333B tracks
+const OUTLINE_VAR: Color32 = Color32::from_rgb(89, 65, 61); // #59413D hairlines
+const TEXT: Color32 = Color32::from_rgb(230, 224, 235); // #E6E0EB on-surface
+const TEXT_DIM: Color32 = Color32::from_rgb(188, 168, 160); // warm muted secondary text
+const TEXT_FAINT: Color32 = Color32::from_rgb(168, 138, 132); // #A88A84 outline
+const EMBER: Color32 = Color32::from_rgb(243, 97, 73); // #F36149 primary-container
+const RED: Color32 = EMBER; // accent name kept for the older call sites
+const RED_SOFT: Color32 = Color32::from_rgb(255, 180, 166); // #FFB4A6 primary (links, lit text)
+const ON_EMBER: Color32 = Color32::from_rgb(61, 2, 0); // #3D0200 on-primary-container
+const AMBER: Color32 = Color32::from_rgb(255, 185, 95); // #FFB95F secondary
+const CYAN: Color32 = Color32::from_rgb(108, 213, 236); // #6CD5EC tertiary
+const ERROR_C: Color32 = Color32::from_rgb(147, 0, 10); // #93000A error-container
+// Warm Paper (light theme): daylight sepia-paper instead of cold white.
+const BG_L: Color32 = Color32::from_rgb(244, 239, 231);
+const TEXT_L: Color32 = Color32::from_rgb(50, 47, 55); // #322F37 inverse-on-surface
+const DIM_L: Color32 = Color32::from_rgb(99, 90, 85);
+const FAINT_L: Color32 = Color32::from_rgb(144, 132, 124);
+const SURFACE_L: Color32 = Color32::from_rgb(235, 227, 214);
+const EMBER_L: Color32 = Color32::from_rgb(175, 48, 29); // #AF301D inverse-primary
 
-fn glass(a: f32) -> Color32 {
-    Color32::from_white_alpha((a * 255.0) as u8)
+/// Reading-surface themes from the Settings screen. Editorial Dark is the
+/// default; Obsidian Contrast is a blacker/amber variant; Warm Paper is light.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Theme {
+    EditorialDark,
+    Obsidian,
+    WarmPaper,
+}
+impl Theme {
+    fn is_dark(self) -> bool {
+        !matches!(self, Theme::WarmPaper)
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Theme::EditorialDark => "Editorial Dark",
+            Theme::Obsidian => "Obsidian Contrast",
+            Theme::WarmPaper => "Warm Paper",
+        }
+    }
+    fn desc(self) -> &'static str {
+        match self {
+            Theme::EditorialDark => "Deep plum-void & warm ember",
+            Theme::Obsidian => "Crisp ink with amber focus",
+            Theme::WarmPaper => "Daylight sepia-paper mode",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Theme::EditorialDark => "editorial",
+            Theme::Obsidian => "obsidian",
+            Theme::WarmPaper => "paper",
+        }
+    }
+    fn from_key(s: &str) -> Option<Self> {
+        match s {
+            "editorial" => Some(Theme::EditorialDark),
+            "obsidian" => Some(Theme::Obsidian),
+            "paper" => Some(Theme::WarmPaper),
+            _ => None,
+        }
+    }
+    fn bg(self) -> Color32 {
+        match self {
+            Theme::EditorialDark => BG,
+            Theme::Obsidian => Color32::from_rgb(5, 5, 8),
+            Theme::WarmPaper => BG_L,
+        }
+    }
+    fn lowest(self) -> Color32 {
+        match self {
+            Theme::EditorialDark => SURFACE_LOWEST,
+            Theme::Obsidian => Color32::from_rgb(0, 0, 0),
+            Theme::WarmPaper => Color32::from_rgb(238, 231, 217),
+        }
+    }
+    fn accent(self) -> Color32 {
+        match self {
+            Theme::EditorialDark => EMBER,
+            Theme::Obsidian => AMBER,
+            Theme::WarmPaper => EMBER_L,
+        }
+    }
+}
+
+/// Moving-word highlight styles (Settings → Moving-Word Highlight).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Highlight {
+    Pill,
+    Underline,
+    Tint,
+}
+impl Highlight {
+    fn key(self) -> &'static str {
+        match self {
+            Highlight::Pill => "pill",
+            Highlight::Underline => "underline",
+            Highlight::Tint => "tint",
+        }
+    }
+    fn from_key(s: &str) -> Option<Self> {
+        match s {
+            "pill" => Some(Highlight::Pill),
+            "underline" => Some(Highlight::Underline),
+            "tint" => Some(Highlight::Tint),
+            _ => None,
+        }
+    }
+}
+
+/// Reader column measure: Narrow ≈ 65ch, Wide ≈ 80ch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Measure {
+    Narrow,
+    Wide,
+}
+impl Measure {
+    fn width(self) -> f32 {
+        match self {
+            Measure::Narrow => 700.0,
+            Measure::Wide => 880.0,
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Measure::Narrow => "narrow",
+            Measure::Wide => "wide",
+        }
+    }
+    fn from_key(s: &str) -> Option<Self> {
+        match s {
+            "narrow" => Some(Measure::Narrow),
+            "wide" => Some(Measure::Wide),
+            _ => None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------- library index
@@ -101,6 +228,16 @@ struct State {
     voice: Option<bool>,
     #[serde(default)]
     voice_model: Option<String>,
+    #[serde(default)]
+    theme: Option<String>,
+    #[serde(default)]
+    highlight: Option<String>,
+    #[serde(default)]
+    measure: Option<String>,
+    #[serde(default)]
+    pause_code: Option<bool>,
+    #[serde(default)]
+    show_rustup: Option<bool>,
 }
 
 
@@ -473,6 +610,7 @@ struct Word {
     block: usize,
     link: Option<String>,
     end_pause: f32, // multiplier after this word when playing
+    code: bool,     // inline code / code block (Settings: pause before code)
 }
 fn build_words(blocks: &[Block]) -> Vec<Word> {
     let mut words = Vec::new();
@@ -486,7 +624,7 @@ fn build_words(blocks: &[Block]) -> Vec<Word> {
                 } else {
                     1.0
                 };
-                words.push(Word { text: w.to_string(), block: bi, link: seg.link.clone(), end_pause: pause });
+                words.push(Word { text: w.to_string(), block: bi, link: seg.link.clone(), end_pause: pause, code: seg.style == SegStyle::Code || b.kind == BlockKind::Code });
             }
         }
     }
@@ -494,9 +632,11 @@ fn build_words(blocks: &[Block]) -> Vec<Word> {
 }
 
 // ---------------------------------------------------------------- app
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Home,
     Reader,
+    Settings,
 }
 struct Page {
     path: PathBuf,
@@ -715,6 +855,15 @@ struct App {
     toast: Option<(String, Instant)>,
     search_q: String,
     search_hits: Vec<(String, String, PathBuf, String)>,
+    // Stitch UI preferences (Settings screen; persisted in State)
+    theme: Theme,
+    highlight: Highlight,
+    measure: Measure,
+    pause_code: bool,
+    show_rustup: bool,
+    screen_before_settings: Screen,
+    settings_confirm_reset: bool,
+    rustc_label: String,
 }
 
 
@@ -1018,7 +1167,14 @@ impl App {
             }
         }
         let mut state = load_state();
-        let dark = state.dark.unwrap_or(true);
+        // Theme wins over the legacy dark flag; Warm Paper is the light theme.
+        let theme = state.theme.as_deref().and_then(Theme::from_key)
+            .unwrap_or(if state.dark.unwrap_or(true) { Theme::EditorialDark } else { Theme::WarmPaper });
+        let dark = theme.is_dark();
+        let highlight = state.highlight.as_deref().and_then(Highlight::from_key).unwrap_or(Highlight::Pill);
+        let measure = state.measure.as_deref().and_then(Measure::from_key).unwrap_or(Measure::Narrow);
+        let pause_code = state.pause_code.unwrap_or(true);
+        let show_rustup = state.show_rustup.unwrap_or(false);
         let saved_pos: HashMap<PathBuf, usize> = state.positions.iter().cloned().collect();
         let zen0 = state.zen.unwrap_or(false) || std::env::var_os("RUSTBOOK_ZEN").is_some();
         let music0 = state.music.unwrap_or(false);
@@ -1036,7 +1192,7 @@ impl App {
             last_step: Instant::now(),
             pin_pending: false,
             wpm: state.wpm.unwrap_or(190.0),
-            font: state.font.unwrap_or(19.0),
+            font: state.font.unwrap_or(18.0),
             dark,
             dim: true,
             show_sidebar: true,
@@ -1086,8 +1242,17 @@ impl App {
             toast: None,
             search_q: String::new(),
             search_hits: Vec::new(),
+            theme,
+            highlight,
+            measure,
+            pause_code,
+            show_rustup,
+            screen_before_settings: Screen::Home,
+            settings_confirm_reset: false,
+            rustc_label: String::new(),
         };
-        apply_visuals(&cc.egui_ctx, dark);
+        install_stitch_fonts(&cc.egui_ctx);
+        apply_visuals(&cc.egui_ctx, theme);
         let mut app = app;
         // discover installed Piper voices (any .onnx in tts/voice); Ryan-high preferred
         {
@@ -1143,6 +1308,11 @@ impl App {
         self.state.music = Some(self.music_on);
         self.state.sfx = Some(self.sfx_on);
         self.state.liquid = Some(self.liquid);
+        self.state.theme = Some(self.theme.key().to_string());
+        self.state.highlight = Some(self.highlight.key().to_string());
+        self.state.measure = Some(self.measure.key().to_string());
+        self.state.pause_code = Some(self.pause_code);
+        self.state.show_rustup = Some(self.show_rustup);
         let json = serde_json::to_string_pretty(&self.state).unwrap_or_default();
         if self.last_state_json.as_deref() == Some(json.as_str()) { return; }
         self.last_state_json = Some(json.clone());
@@ -1553,12 +1723,103 @@ impl App {
     }
 
     fn book_matches_filter(&self, book: &Book) -> bool {
+        // Stitch library toggle: local rustup duplicates stay hidden until asked for.
+        let is_dup = book.title.trim_end().ends_with("(rustup)");
+        if is_dup && !self.show_rustup { return false; }
         match self.home_filter.as_str() {
             "book" => book.kind == "book",
             "rustdoc" => book.kind == "rustdoc",
             "saved" => self.bookmarks.iter().any(|b| b.path.starts_with(&book.root)),
             _ => true,
         }
+    }
+
+    // ---- Stitch theme helpers ----
+    fn bg_c(&self) -> Color32 { self.theme.bg() }
+    fn lowest_c(&self) -> Color32 { self.theme.lowest() }
+    fn accent_c(&self) -> Color32 { self.theme.accent() }
+    fn text_c(&self) -> Color32 { if self.dark { TEXT } else { TEXT_L } }
+    fn dim_c(&self) -> Color32 { if self.dark { TEXT_DIM } else { DIM_L } }
+    fn faint_c(&self) -> Color32 { if self.dark { TEXT_FAINT } else { FAINT_L } }
+    fn set_theme(&mut self, theme: Theme, ctx: &egui::Context) {
+        self.theme = theme;
+        self.dark = theme.is_dark();
+        apply_visuals(ctx, theme);
+        self.block_heights.clear();
+        self.persist();
+        self.toast(format!("Theme: {}", theme.label()));
+    }
+
+    fn open_settings(&mut self) {
+        if self.screen != Screen::Settings {
+            self.screen_before_settings = self.screen;
+        }
+        self.screen = Screen::Settings;
+        self.playing = false;
+        self.settings_confirm_reset = false;
+    }
+
+    fn close_settings(&mut self) {
+        self.screen = if self.screen_before_settings == Screen::Settings { Screen::Home } else { self.screen_before_settings };
+    }
+
+    /// Furthest-read chapter in a book → percent read (for card/sidebar bars).
+    fn book_progress_pct(&self, book: &Book) -> Option<i32> {
+        if book.chapters.is_empty() { return None; }
+        let mut best: Option<usize> = None;
+        for (i, c) in book.chapters.iter().enumerate() {
+            if self.saved_pos.contains_key(&book.root.join(&c.path)) {
+                best = Some(i);
+            }
+        }
+        if let Some(p) = &self.page {
+            if p.path.starts_with(&book.root) {
+                if let Some(i) = book.chapters.iter().position(|c| book.root.join(&c.path) == p.path) {
+                    best = Some(best.map_or(i, |b: usize| b.max(i)));
+                }
+            }
+        }
+        best.map(|i| (((i + 1) as f32 / book.chapters.len().max(1) as f32) * 100.0).round() as i32)
+    }
+
+    fn chapter_neighbors(&self) -> (Option<(PathBuf, String)>, Option<(PathBuf, String)>) {
+        let Some(page) = &self.page else { return (None, None) };
+        for book in &self.index.books {
+            if let Some(i) = book.chapters.iter().position(|c| book.root.join(&c.path) == page.path) {
+                let at = |j: usize| book.chapters.get(j).map(|c| (book.root.join(&c.path), c.title.trim().to_string()));
+                let prev = i.checked_sub(1).and_then(at);
+                return (prev, at(i + 1));
+            }
+        }
+        (None, None)
+    }
+
+    /// Directory shown in Settings → Local rustup docs (parent of a rustdoc root).
+    fn rustup_docs_dir(&self) -> String {
+        for book in &self.index.books {
+            if book.kind == "rustdoc" {
+                if let Some(parent) = book.root.parent() {
+                    return parent.display().to_string();
+                }
+            }
+        }
+        "~/.rustup/toolchains/stable-*/share/doc/rust/html".to_string()
+    }
+
+    fn rustc_label(&mut self) -> String {
+        if self.rustc_label.is_empty() {
+            self.rustc_label = std::process::Command::new("rustc")
+                .arg("--version")
+                .output()
+                .ok()
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .and_then(|s| {
+                    let ver = s.split_whitespace().nth(1)?;
+                    Some(format!("rustc {ver} · edition 2024"))
+                })
+                .unwrap_or_else(|| "edition 2024".to_string());
+        }
+        self.rustc_label.clone()
     }
 
     fn chapter_jump(&mut self, dir: i32) {
@@ -1735,7 +1996,7 @@ impl App {
     fn reader(&mut self, ui: &mut egui::Ui) {
         let Some(page) = &self.page else { return };
         let (bg, dim_t, _faint, surface) = if self.dark {
-            (BG, TEXT_DIM, TEXT_FAINT, SURFACE)
+            (self.theme.bg(), TEXT_DIM, TEXT_FAINT, SURFACE)
         } else {
             (BG_L, DIM_L, FAINT_L, SURFACE_L)
         };
@@ -1745,7 +2006,18 @@ impl App {
         let focus_block = self.focus_block;
         let font = self.font;
         let dim_on = self.dim;
-        let wrap_w = ui.available_width().min(780.0);
+        let measure_w = if self.zen { 680.0 } else { self.measure.width() };
+        // 16px breathing room on each side when the measure fills the window
+        let wrap_w = (ui.available_width() - 32.0).clamp(240.0, measure_w);
+        let bookmarked = self.is_bookmarked();
+        // precomputed: the scroll closure borrows `page`, so no &self methods in there
+        let r_faint = self.faint_c();
+        let r_dim = self.dim_c();
+        let r_text = self.text_c();
+        let r_accent = self.accent_c();
+        let mut save_click = false;
+        let mut chap_open: Option<(PathBuf, String)> = None;
+        let (prev_chap, next_chap) = self.chapter_neighbors();
         let hkey = (font.to_bits(), wrap_w.to_bits(), self.zen);
         if self.height_key != hkey {
             self.block_heights.clear();
@@ -1771,10 +2043,25 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.set_max_width(if self.zen { 680.0 } else { 780.0 });
+                    ui.set_max_width(wrap_w);
                     ui.add_space(if self.zen { 30.0 } else { 18.0 });
                     if !self.zen {
-                        ui.label(RichText::new(meta_line).size(12.0).color(TEXT_FAINT));
+                        // Stitch reader meta row: progress left (mono), Save chapter pill right.
+                        ui.horizontal(|ui| {
+                            ui.set_max_width(wrap_w);
+                            ui.label(RichText::new(meta_line.clone()).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(r_faint));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let lbl = if bookmarked { "★ Saved" } else { "☆ Save chapter" };
+                                let btn = egui::Button::new(RichText::new(lbl).size(12.0).color(if bookmarked { AMBER } else { r_dim }))
+                                    .fill(if self.dark { SURFACE } else { Color32::WHITE })
+                                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.55)))
+                                    .corner_radius(CornerRadius::same(255));
+                                if ui.add(btn).on_hover_text("Bookmark this page (Ctrl+D)").clicked() {
+                                    save_click = true;
+                                }
+                            });
+                        });
+                        ui.separator();
                     }
                     ui.add_space(2.0);
                     let clip = ui.clip_rect();
@@ -1785,9 +2072,9 @@ impl App {
                             egui::pos2(clip.min.x, line_y - font * 0.85),
                             egui::pos2(clip.max.x, line_y + font * 0.85),
                         );
-                        ui.painter().rect_filled(band, 0.0, RED.gamma_multiply(0.055));
-                        ui.painter().hline(egui::Rangef::new(clip.min.x, clip.max.x), band.min.y, Stroke::new(1.0, RED.gamma_multiply(0.28)));
-                        ui.painter().hline(egui::Rangef::new(clip.min.x, clip.max.x), band.max.y, Stroke::new(1.0, RED.gamma_multiply(0.28)));
+                        ui.painter().rect_filled(band, 0.0, r_accent.gamma_multiply(0.055));
+                        ui.painter().hline(egui::Rangef::new(clip.min.x, clip.max.x), band.min.y, Stroke::new(1.0, r_accent.gamma_multiply(0.28)));
+                        ui.painter().hline(egui::Rangef::new(clip.min.x, clip.max.x), band.max.y, Stroke::new(1.0, r_accent.gamma_multiply(0.28)));
                     }
 
                     for (bi, block) in page.blocks.iter().enumerate() {
@@ -1804,7 +2091,6 @@ impl App {
                         } else {
                             0.34
                         };
-                        let heading = matches!(block.kind, BlockKind::Heading(_));
                         let code_block = block.kind == BlockKind::Code;
                         let (size, pad_top) = match block.kind {
                             BlockKind::Heading(1) => (font * 1.75, 30.0),
@@ -1864,25 +2150,25 @@ impl App {
                             for token in seg.text.split_whitespace() {
                                 let gi = wi_iter.next();
                                 let is_focus = gi == Some(focus);
+                                // Stitch: links in primary peach, inline code in tertiary cyan.
+                                let inline_code = seg.style == SegStyle::Code && !code_block;
                                 let base = if seg.link.is_some() {
-                                    RED_SOFT
-                                } else if heading {
+                                    if self.dark { RED_SOFT } else { EMBER_L }
+                                } else if inline_code {
+                                    if self.dark { CYAN } else { EMBER_L }
+                                } else if self.dark {
                                     TEXT
                                 } else {
-                                    TEXT
+                                    TEXT_L
                                 };
-                                let col = if self.dark {
-                                    if is_focus {
-                                        Color32::WHITE
-                                    } else {
-                                        base.gamma_multiply(alpha * if seg.style == SegStyle::Italic { 0.92 } else { 1.0 })
+                                let col = if is_focus {
+                                    match self.highlight {
+                                        Highlight::Pill => Color32::WHITE,
+                                        _ => if self.dark { RED_SOFT } else { EMBER_L },
                                     }
-                                } else if is_focus {
-                                    Color32::WHITE
                                 } else {
-                                    TEXT_L.gamma_multiply(alpha)
+                                    base.gamma_multiply(alpha * if seg.style == SegStyle::Italic { 0.92 } else { 1.0 })
                                 };
-                                let col = if !self.dark && seg.link.is_some() { RED } else { col };
                                 let start = glyph_cursor;
                                 job.append(token, 0.0, TextFormat {
                                     font_id: seg_font.clone(),
@@ -1926,25 +2212,40 @@ impl App {
                             ui.painter().rect_filled(
                                 Rect::from_min_max(origin - Vec2::new(8.0, 0.0), egui::pos2(origin.x - 4.0, origin.y + h)),
                                 2.0,
-                                RED.gamma_multiply(0.7 * alpha),
+                                r_accent.gamma_multiply(0.7 * alpha),
                             );
                         }
                         // glyph rects (flattened in reading order)
                         let glyph_rects: Vec<Rect> = glyph_rects_of(&galley, origin);
-                        // focus pill behind the lit word
+                        // focus highlight behind the lit word (Settings → style)
                         if gwords.contains(&focus) {
                             if let Some(&(a, b)) = ranges.get(&focus) {
                                 if let Some(r) = union_range(&glyph_rects, a, b) {
+                                    let accent = r_accent;
                                     let pulse = if self.playing {
                                         let tt = ui.ctx().input(|i| i.time);
                                         (0.5 + 0.5 * (tt * 4.0).sin()) as f32
                                     } else { 0.35 };
-                                    let glow = r.expand(4.0 + pulse * 4.0);
-                                    ui.painter().rect_filled(glow, 9.0, RED.gamma_multiply(0.10 + 0.10 * pulse));
-                                    let pill = r.expand2(Vec2::new(4.0, 1.5 + pulse * 0.8));
-                                    ui.painter().rect_filled(pill, 7.0, RED);
-                                    let shadow = Rect::from_min_max(pill.min + Vec2::new(0.0, 2.0), pill.max + Vec2::new(0.0, 2.0));
-                                    ui.painter().rect_filled(shadow, 6.0, RED.gamma_multiply(0.25));
+                                    match self.highlight {
+                                        Highlight::Pill => {
+                                            let glow = r.expand(4.0 + pulse * 4.0);
+                                            ui.painter().rect_filled(glow, 9.0, accent.gamma_multiply(0.10 + 0.10 * pulse));
+                                            let pill = r.expand2(Vec2::new(4.0, 1.5 + pulse * 0.8));
+                                            ui.painter().rect_filled(pill, 7.0, accent);
+                                            let shadow = Rect::from_min_max(pill.min + Vec2::new(0.0, 2.0), pill.max + Vec2::new(0.0, 2.0));
+                                            ui.painter().rect_filled(shadow, 6.0, accent.gamma_multiply(0.25));
+                                        }
+                                        Highlight::Underline => {
+                                            let tint = r.expand2(Vec2::new(3.0, 1.0));
+                                            ui.painter().rect_filled(tint, 6.0, accent.gamma_multiply(0.14));
+                                            let y = r.max.y + 2.0;
+                                            ui.painter().hline(egui::Rangef::new(r.min.x - 2.0, r.max.x + 2.0), y, Stroke::new(2.0, accent));
+                                        }
+                                        Highlight::Tint => {
+                                            let tint = r.expand2(Vec2::new(4.0, 1.5));
+                                            ui.painter().rect_filled(tint, 7.0, accent.gamma_multiply(0.22 + 0.06 * pulse));
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1957,6 +2258,34 @@ impl App {
                                 .unwrap_or(Rect::NOTHING);
                             word_rects.push(r);
                         }
+                    }
+                    // Stitch chapter footer: ← prev chapter · next chapter →
+                    if !self.zen && (prev_chap.is_some() || next_chap.is_some()) {
+                        ui.add_space(28.0);
+                        ui.separator();
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            ui.set_max_width(wrap_w);
+                            if let Some((p, t)) = &prev_chap {
+                                if ui.button(RichText::new(format!("← {}", t.chars().take(28).collect::<String>())).size(14.0).color(r_dim))
+                                    .on_hover_text("Previous chapter ([)")
+                                    .clicked()
+                                {
+                                    chap_open = Some((p.clone(), t.clone()));
+                                }
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if let Some((p, t)) = &next_chap {
+                                    let btn = egui::Button::new(RichText::new(format!("{} →", t.chars().take(28).collect::<String>())).size(14.0).color(r_text))
+                                        .fill(if self.dark { SURFACE } else { Color32::WHITE })
+                                        .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.55)))
+                                        .corner_radius(CornerRadius::same(255));
+                                    if ui.add(btn).on_hover_text("Next chapter (])").clicked() {
+                                        chap_open = Some((p.clone(), t.clone()));
+                                    }
+                                }
+                            });
+                        });
                     }
                     ui.add_space(120.0);
 
@@ -1976,6 +2305,14 @@ impl App {
             });
 
         self.line_y = line_y;
+        if save_click {
+            self.toggle_bookmark();
+            return;
+        }
+        if let Some((p, t)) = chap_open {
+            self.open_path(p, &t);
+            return;
+        }
         // click a word -> it becomes the lit word (link word -> open it)
         if let Some(pos) = click_pos.or_else(|| if ui.input(|i| i.pointer.primary_clicked() && i.pointer.hover_pos().is_some()) { pointer } else { None }) {
             if let Some(wi) = word_rects.iter().position(|r| r.is_finite() && r.contains(pos)) {
@@ -2026,8 +2363,14 @@ impl App {
         let mut seek: Option<f32> = None;
         let mut chap_step: i32 = 0;
         Frame::new()
-            .fill(glass_fill(self.dark, 205)).shadow(egui::epaint::Shadow { offset: [0, -6], blur: 24, spread: 0, color: Color32::from_black_alpha(90) })
-            .inner_margin(egui::Margin::symmetric(8, 4))
+            .fill(match self.theme {
+                Theme::EditorialDark => SURFACE,
+                Theme::Obsidian => Color32::from_rgb(10, 10, 14),
+                Theme::WarmPaper => SURFACE_L,
+            })
+            .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
+            .shadow(egui::epaint::Shadow { offset: [0, -6], blur: 24, spread: 0, color: Color32::from_black_alpha(90) })
+            .inner_margin(egui::Margin::symmetric(16, 6))
             .show(ui, |ui| {
                 let tnow = ui.ctx().input(|i| i.time);
                 glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.8);
@@ -2037,12 +2380,12 @@ impl App {
                 let (pr, presp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::click());
                 let presp = presp.on_hover_text(format!("{title} — {} words", words_total));
                 let painter = ui.painter();
-                painter.rect_filled(pr, 4.0, glass(if self.dark { 0.16 } else { 0.12 }));
+                painter.rect_filled(pr, 4.0, if self.dark { SURFACE_HIGHEST } else { SURFACE_L });
                 let fill = Rect::from_min_max(pr.min, egui::pos2(pr.min.x + pr.width() * prog, pr.max.y));
-                painter.rect_filled(fill, 4.0, RED);
+                painter.rect_filled(fill, 4.0, self.accent_c());
                 if prog > 0.0 {
                     let head = egui::pos2(pr.min.x + pr.width() * prog, pr.center().y);
-                    painter.circle_filled(head, 5.0, RED);
+                    painter.circle_filled(head, 5.0, self.accent_c());
                     painter.circle_filled(head, 2.2, Color32::WHITE);
                 }
                 if presp.clicked() {
@@ -2055,7 +2398,7 @@ impl App {
                     ui.set_width(ui.available_width());
                     let dark_c = self.dark;
                     let txt_c = if dark_c { TEXT } else { TEXT_L };
-                    let gf = glass(if dark_c { 0.10 } else { 0.08 });
+                    let gf = if dark_c { SURFACE_HIGH } else { Color32::WHITE };
                     let avail0 = ui.available_width();
                     let bs: f32 = if avail0 > 760.0 { 36.0 } else { 32.0 };
                     let ps: f32 = if avail0 > 760.0 { 46.0 } else { 40.0 };
@@ -2066,19 +2409,22 @@ impl App {
                         let r = ui.add_sized(Vec2::new(bs, bs), btn).on_hover_text(tip);
                         r.clicked()
                     };
+                    // Stitch transport order: chapter · paragraph · word · play · word · paragraph · chapter
+                    if avail0 > 900.0 && b(ui, "«", "Previous chapter ([)") { chap_step = -1; }
                     if b(ui, "|◀", "Previous paragraph (↑)") { para = -1; }
                     if b(ui, "◀", "Previous word (←)") { step = -1; }
                     let play_label = if self.playing { "❚❚" } else { "▶" };
                     let play = egui::Button::new(
-                        RichText::new(play_label).size(16.0).color(Color32::WHITE),
+                        RichText::new(play_label).size(16.0).color(if self.dark { ON_EMBER } else { Color32::WHITE }),
                     )
-                    .fill(RED)
+                    .fill(self.accent_c())
                     .corner_radius(CornerRadius::same(255));
                     if ui.add_sized(Vec2::new(ps, ps), play).on_hover_text("Play / pause the moving focus word (Space)").clicked() {
                         toggle = true;
                     }
                     if b(ui, "▶", "Next word (→)") { step = 1; }
                     if b(ui, "▶|", "Next paragraph (↓)") { para = 1; }
+                    if avail0 > 900.0 && b(ui, "»", "Next chapter (])") { chap_step = 1; }
                     ui.separator();
                     // title cell: painter-drawn in a fixed slice, can never overlap neighbours
                     let avail_now = ui.available_width();
@@ -2093,12 +2439,12 @@ impl App {
                         let tg = ui.ctx().fonts_mut(|f| f.layout_job(tjob));
                         ui.painter().galley(trect.min + Vec2::new(2.0, 10.0), tg, tcol);
                     }
-                    ui.label(RichText::new(format!("{:.0}%", prog * 100.0)).size(12.5).color(TEXT_DIM))
+                    ui.label(RichText::new(format!("{:.0}%", prog * 100.0)).font(egui::FontId::new(12.5, egui::FontFamily::Monospace)).color(self.dim_c()))
                         .on_hover_text(format!("{} words into this page", (prog * words_total as f32) as usize));
-                    let slider_w = if avail_now > 760.0 { 170.0 } else if avail_now > 560.0 { 120.0 } else { 84.0 };
+                    let slider_w = if avail_now > 760.0 { 150.0 } else if avail_now > 560.0 { 110.0 } else { 84.0 };
                     ui.add_sized(Vec2::new(slider_w, 32.0), egui::Slider::new(&mut wpm, 60.0..=420.0).show_value(false))
                         .on_hover_text("Reading speed");
-                    ui.label(RichText::new(format!("{wpm:.0} wpm")).size(12.5).color(TEXT_DIM))
+                    ui.label(RichText::new(format!("{wpm:.0} wpm")).font(egui::FontId::new(12.5, egui::FontFamily::Monospace)).color(self.dim_c()))
                         .on_hover_text("Focus words per minute");
                     if self.tts_available && !self.voices.is_empty() {
                         let cur_label = self.voices[self.voice_idx].1.split('·').next().unwrap_or("Voice").trim().to_string();
@@ -2113,14 +2459,14 @@ impl App {
                         if let Some(i) = chosen { self.set_voice(i); }
                     }
                     let v_enabled = self.tts_available;
-                    let v_btn = egui::Button::new(RichText::new("Voice").size(13.0).color(if v_enabled { if self.voice_on { RED_SOFT } else { TEXT } } else { TEXT_FAINT }))
-                        .fill(if self.voice_on { RED.gamma_multiply(0.28) } else { glass(if self.dark { 0.10 } else { 0.08 }) })
+                    let v_btn = egui::Button::new(RichText::new("Voice").size(13.0).color(if v_enabled { if self.voice_on { RED_SOFT } else { txt_c } } else { TEXT_FAINT }))
+                        .fill(if self.voice_on { self.accent_c().gamma_multiply(0.28) } else { gf })
                         .corner_radius(CornerRadius::same(255));
                     let v_tip = if v_enabled { "Human-like AI narration (tiny local neural voice) synced to the lit word — V" } else { "AI voice models not installed in tts/" };
                     if ui.add(v_btn).on_hover_text(v_tip).clicked() { self.toggle_voice(); }
                     let dim_lbl = if avail_now > 760.0 { if self.dim { "◎ focused" } else { "◎ focus" } } else { "◎" };
-                    let dim_btn = egui::Button::new(RichText::new(dim_lbl).size(13.0).color(if self.dim { RED_SOFT } else { TEXT }))
-                        .fill(if self.dim { RED.gamma_multiply(0.28) } else { glass(if self.dark { 0.10 } else { 0.08 }) })
+                    let dim_btn = egui::Button::new(RichText::new(dim_lbl).size(13.0).color(if self.dim { RED_SOFT } else { txt_c }))
+                        .fill(if self.dim { self.accent_c().gamma_multiply(0.28) } else { gf })
                         .corner_radius(CornerRadius::same(255));
                     if ui.add(dim_btn).on_hover_text("Dim everything but the focus block (F)").clicked() {
                         self.dim = !self.dim;
@@ -2136,9 +2482,7 @@ impl App {
                         if ghost(ui, "A+", "Bigger text (+)") { font_delta = 1; }
                     }
                     if avail_now > 760.0 {
-                        ui.separator();
-                        if b(ui, "«", "Previous chapter ([)") { chap_step = -1; }
-                        if b(ui, "»", "Next chapter (])") { chap_step = 1; }
+                        // chapter steppers now flank the transport (Stitch order)
                     }
                 });
                             });
@@ -2167,6 +2511,30 @@ impl App {
         if toggle {
             self.toggle_play();
         }
+    }
+}
+
+/// Stitch card categories: (footer label, accent, tinted-tile glyph).
+/// rustdoc APIs are cyan, the unsafe/guide/tooling books amber, the rest ember.
+fn book_category(title: &str, kind: &str) -> (&'static str, Color32, &'static str) {
+    let t = title.to_lowercase();
+    if kind == "rustdoc" {
+        return ("rustdoc", CYAN, "ƒ");
+    }
+    if t.contains("nomicon") {
+        ("Unsafe & FFI", AMBER, "◆")
+    } else if t.contains("edition guide") {
+        ("Guide", AMBER, "↺")
+    } else if t.contains("embedded") {
+        ("Embedded", AMBER, "▦")
+    } else if t.contains("cargo book") {
+        ("Tooling", AMBER, "▣")
+    } else if t.contains("reference") {
+        ("Specification", EMBER, "§")
+    } else if t.contains("rust by example") || t.contains("rust-by-example") {
+        ("Core Book", EMBER, ">_")
+    } else {
+        ("Core Book", EMBER, "T")
     }
 }
 
@@ -2242,27 +2610,57 @@ fn glass_glow(painter: &egui::Painter, rect: Rect, time: f64, dark: bool, animat
     }
 }
 fn glass_fill(dark: bool, alpha: u8) -> Color32 {
-    if dark { Color32::from_rgba_unmultiplied(30, 26, 36, alpha) } else { Color32::from_rgba_unmultiplied(255, 255, 255, alpha) }
+    if dark { Color32::from_rgba_unmultiplied(33, 30, 38, alpha) } else { Color32::from_rgba_unmultiplied(255, 255, 255, alpha) }
 }
 
-fn apply_visuals(ctx: &egui::Context, dark: bool) {
+/// Register the bundled Stitch families (Albert Sans / Inter Tight /
+/// Spline Sans Mono, OFL — assets/fonts/) ahead of egui's defaults so
+/// headings, UI text and code use them wherever bundled fonts load.
+fn install_stitch_fonts(ctx: &egui::Context) {
+    let mut defs = egui::FontDefinitions::default();
+    defs.font_data.insert("Albert Sans".into(), Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/AlbertSans.ttf"))));
+    defs.font_data.insert("Inter Tight".into(), Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/InterTight.ttf"))));
+    defs.font_data.insert("Spline Sans Mono".into(), Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/SplineSansMono.ttf"))));
+    let prop = defs.families[&FontFamily::Proportional].clone();
+    defs.families.insert(
+        FontFamily::Proportional,
+        ["Albert Sans".to_string(), "Inter Tight".to_string()].into_iter().chain(prop).collect(),
+    );
+    let mono = defs.families[&FontFamily::Monospace].clone();
+    defs.families.insert(
+        FontFamily::Monospace,
+        ["Spline Sans Mono".to_string()].into_iter().chain(mono).collect(),
+    );
+    ctx.set_fonts(defs);
+}
+
+fn apply_visuals(ctx: &egui::Context, theme: Theme) {
+    let dark = theme.is_dark();
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    v.panel_fill = if dark { BG } else { BG_L };
-    v.window_fill = if dark { SURFACE } else { Color32::WHITE };
-    v.extreme_bg_color = if dark { SURFACE } else { SURFACE_L };
+    let accent = theme.accent();
+    v.panel_fill = theme.bg();
+    v.window_fill = match theme {
+        Theme::WarmPaper => Color32::from_rgb(250, 246, 238),
+        _ => SURFACE_CONTAINER,
+    };
+    v.extreme_bg_color = match theme {
+        Theme::WarmPaper => SURFACE_L,
+        Theme::EditorialDark => SURFACE_LOWEST,
+        Theme::Obsidian => Color32::BLACK,
+    };
     v.override_text_color = Some(if dark { TEXT } else { TEXT_L });
-    v.selection.bg_fill = RED.gamma_multiply(0.45);
-    v.hyperlink_color = RED_SOFT;
+    v.selection.bg_fill = accent.gamma_multiply(0.45);
+    v.hyperlink_color = if dark { RED_SOFT } else { EMBER_L };
     let r = CornerRadius::same(12);
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = r;
-        w.bg_fill = glass(0.09);
-        w.weak_bg_fill = glass(0.07);
-        w.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(30));
+        w.bg_fill = if dark { SURFACE_HIGH } else { Color32::from_rgb(255, 255, 255) };
+        w.weak_bg_fill = if dark { SURFACE } else { SURFACE_L };
+        w.bg_stroke = Stroke::new(1.0, if dark { OUTLINE_VAR.gamma_multiply(0.55) } else { Color32::from_rgba_unmultiplied(90, 70, 60, 60) });
     }
-    v.widgets.hovered.bg_fill = glass(0.18);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(55));
-    v.widgets.active.bg_fill = RED.gamma_multiply(0.85);
+    v.widgets.hovered.bg_fill = if dark { SURFACE_HIGHEST } else { Color32::WHITE };
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, if dark { OUTLINE_VAR } else { Color32::from_rgba_unmultiplied(90, 70, 60, 90) });
+    v.widgets.active.bg_fill = accent;
     ctx.set_visuals(v);
 }
 
@@ -2272,26 +2670,26 @@ impl App {
         glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, 0.55);
         let q = self.query.trim().to_lowercase();
         egui::ScrollArea::vertical().id_salt("side").auto_shrink([false, false]).show(ui, |ui| {
-            // brand block
-            Frame::new()
-                .fill(if self.dark { Color32::from_white_alpha(12) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 170) })
-                .stroke(Stroke::new(1.0, if self.dark { Color32::from_white_alpha(30) } else { Color32::from_rgba_unmultiplied(30, 20, 40, 24) }))
-                .corner_radius(CornerRadius::same(16))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(Vec2::new(34.0, 34.0), Sense::hover());
-                        ui.painter().rect_filled(r, CornerRadius::same(10), RED);
-                        let job = LayoutJob::simple("R".to_string(), FontId::new(20.0, FontFamily::Proportional), Color32::WHITE, r.width());
-                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-                        ui.painter().galley(r.min + Vec2::new(9.0, 5.0), g, Color32::WHITE);
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(format!("RustBook {}", env!("CARGO_PKG_VERSION"))).size(16.0).strong());
-                            ui.label(RichText::new("read at the speed of focus").size(11.0).color(TEXT_FAINT));
-                        });
-                    });
+            // Stitch sidebar header: OFFLINE LIBRARY + book-count chip.
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("OFFLINE LIBRARY").size(11.0).color(self.faint_c()));
+                    ui.label(RichText::new("read at the speed of focus").size(12.0).color(self.dim_c()));
                 });
-            ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    Frame::new()
+                        .fill(if self.dark { SURFACE } else { SURFACE_L })
+                        .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.6)))
+                        .corner_radius(CornerRadius::same(255))
+                        .inner_margin(egui::Margin::symmetric(8, 2))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(format!("{} books", self.index.books.len())).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(self.dim_c()));
+                        });
+                });
+            });
+            ui.add_space(4.0);
+            ui.separator();
+            ui.add_space(2.0);
             if !self.bookmarks.is_empty() {
                 egui::CollapsingHeader::new(RichText::new(format!("🔖 Bookmarks ({})", self.bookmarks.len())).size(14.0))
                     .default_open(true)
@@ -2376,10 +2774,14 @@ impl App {
                 return;
             }
             for book in self.index.books.clone() {
-                let icon = if book.kind == "book" { "📖" } else { "🦀" };
-                let head = format!("{icon} {} ({})", book.title, book.chapters.len().max(1));
+                // Stitch tree row: title left, mono count (or % read) right.
+                let tail = match self.book_progress_pct(&book) {
+                    Some(p) if self.page.as_ref().is_some_and(|p| p.path.starts_with(&book.root)) => format!("{p}%"),
+                    _ => format!("{}", book.chapters.len().max(1)),
+                };
+                let head = format!("{} · {tail}", book.title);
                 let open = self.page.as_ref().is_some_and(|p| p.path.starts_with(&book.root));
-                egui::CollapsingHeader::new(RichText::new(head).size(14.0))
+                egui::CollapsingHeader::new(RichText::new(head).size(13.0).color(self.dim_c()))
                     .default_open(open)
                     .show(ui, |ui| {
                         if !book.blurb.is_empty() {
@@ -2394,11 +2796,16 @@ impl App {
                         for c in &book.chapters {
                             let cur = self.page.as_ref().is_some_and(|p| p.path == book.root.join(&c.path));
                             let lbl = if cur { format!("▶ {}", c.title.trim()) } else { c.title.trim().to_string() };
-                            let mut btn = egui::Button::new(RichText::new(lbl).size(13.0));
+                            let accent = self.accent_c();
+                            let txt = if cur { RED_SOFT } else { self.dim_c() };
+                            let mut btn = egui::Button::new(RichText::new(lbl).size(12.5).color(txt))
+                                .corner_radius(CornerRadius::same(8));
                             if cur {
-                                btn = btn.fill(RED.gamma_multiply(0.35));
+                                btn = btn.fill(accent.gamma_multiply(0.18)).stroke(Stroke::new(1.0, accent.gamma_multiply(0.35)));
+                            } else {
+                                btn = btn.fill(Color32::TRANSPARENT);
                             }
-                            if ui.add(btn).clicked() {
+                            if ui.add_sized(Vec2::new(ui.available_width(), 26.0), btn).clicked() {
                                 self.open_path(book.root.join(&c.path), &c.title);
                                 return;
                             }
@@ -2409,51 +2816,89 @@ impl App {
     }
 
     fn home(&mut self, ui: &mut egui::Ui) {
+        let rustc_label = self.rustc_label();
+        let mut dup_changed = false;
         egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
             let mut open: Option<(PathBuf, String)> = None;
+            // ---- Stitch hero: chip + display title left, Continue/Surprise right ----
+            let page_w = (ui.clip_rect().width() - 48.0).clamp(280.0, 1120.0);
             ui.vertical_centered(|ui| {
-                ui.set_max_width(1040.0);
-                ui.add_space(26.0);
-                ui.label(RichText::new("🦀 RustBook").size(34.0).strong().color(RED_SOFT));
-                ui.label(
-                    RichText::new("Complete offline Rust library — pick a book, press Space, read with the moving word.")
-                        .size(15.0)
-                        .color(TEXT_DIM),
-                );
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("← → move the lit word · scroll and it follows · ↑ ↓ paragraphs · F focus · click any word to read from there")
-                        .size(12.5)
-                        .color(TEXT_FAINT),
-                );
-                ui.add_space(22.0);
+                ui.set_max_width(page_w);
+                ui.add_space(28.0);
+                // hero actions, shared by the wide (right-aligned) and narrow (stacked) layouts
+                let hero_actions = |ui: &mut egui::Ui, open: &mut Option<(PathBuf, String)>| {
+                    let dice = egui::Button::new(RichText::new("⚄ Surprise me").size(14.0).color(self.text_c()))
+                        .fill(if self.dark { SURFACE_HIGH } else { Color32::WHITE })
+                        .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.6)))
+                        .corner_radius(CornerRadius::same(255));
+                    if ui.add(dice).on_hover_text("Open a random chapter — serendipity mode").clicked() {
+                        if let Some(x) = self.random_chapter() { *open = Some(x); }
+                    }
+                    if let Some((path, title, book)) = self.continue_info() {
+                        let pct = self.index.books.iter().find(|b| b.title == book).and_then(|b| self.book_progress_pct(b));
+                        let lbl = match pct {
+                            Some(p) if !book.is_empty() => format!("▶ Continue: {} ({p}%)", book.trim_end_matches(" (rustup)")),
+                            _ => "▶ Continue".to_string(),
+                        };
+                        let on_accent = if self.dark { ON_EMBER } else { Color32::WHITE };
+                        let btn = egui::Button::new(RichText::new(lbl).size(14.0).strong().color(on_accent))
+                            .fill(self.accent_c()).corner_radius(CornerRadius::same(255));
+                        if ui.add(btn).on_hover_text(format!("{title} · {book} — resume where you left off (Space)")).clicked() {
+                            *open = Some((path, title.clone()));
+                        }
+                    } else if let Some(first_book) = self.index.books.iter().find(|b| b.kind == "book") {
+                        let p = first_book.chapters.first().map(|c| first_book.root.join(&c.path)).unwrap_or_else(|| first_book.root.join(&first_book.entry));
+                        let on_accent = if self.dark { ON_EMBER } else { Color32::WHITE };
+                        let btn = egui::Button::new(RichText::new("▶ Start reading").size(14.0).strong().color(on_accent))
+                            .fill(self.accent_c()).corner_radius(CornerRadius::same(255));
+                        if ui.add(btn).on_hover_text(first_book.title.clone()).clicked() { *open = Some((p, first_book.title.clone())); }
+                    }
+                };
+                ui.horizontal(|ui| {
+                    ui.set_max_width(page_w);
+                    ui.vertical(|ui| {
+                        ui.set_max_width(620.0);
+                        ui.horizontal(|ui| {
+                            let accent = self.accent_c();
+                            Frame::new()
+                                .fill(accent.gamma_multiply(0.15))
+                                .stroke(Stroke::new(1.0, accent.gamma_multiply(0.35)))
+                                .corner_radius(CornerRadius::same(255))
+                                .inner_margin(egui::Margin::symmetric(10, 3))
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new("● Offline Rust Library").size(12.0).color(if self.dark { RED_SOFT } else { EMBER_L }));
+                                });
+                            ui.label(RichText::new(rustc_label.clone()).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(self.faint_c()));
+                        });
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("RustBook").size(40.0).strong().color(self.text_c()));
+                        ui.label(
+                            RichText::new("Pick a book, press Space, and read with the moving word. Use ← → to step words, ↑ ↓ for paragraphs, or F for focus mode.")
+                                .size(14.0)
+                                .color(self.dim_c()),
+                        );
+                    });
+                    if page_w > 880.0 {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            hero_actions(ui, &mut open);
+                        });
+                    }
+                });
+                if page_w <= 880.0 {
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            hero_actions(ui, &mut open);
+                        });
+                    });
+                }
+                ui.add_space(18.0);
             });
-            // hero actions + filter chips (in the same width-capped column as the cards)
+            // update banner + filter chips (same width-capped column as the cards)
             {
-                let avail_w = ui.clip_rect().width().min(1040.0);
+                let avail_w = page_w;
                 ui.vertical_centered(|ui| {
                     ui.set_max_width(avail_w);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.set_max_width(avail_w);
-                        if let Some((path, title, book)) = self.continue_info() {
-                            let btn = egui::Button::new(RichText::new("▶ Continue").size(14.0).strong().color(Color32::WHITE))
-                                .fill(RED).corner_radius(CornerRadius::same(255));
-                            if ui.add(btn).on_hover_text("Resume where you left off (Space)").clicked() {
-                                open = Some((path, title.clone()));
-                            }
-                            let where_lbl = if book.is_empty() { title } else { format!("{title} · {book}") };
-                            ui.label(RichText::new(where_lbl).size(13.0).color(TEXT_DIM));
-                        } else if let Some(first_book) = self.index.books.iter().find(|b| b.kind == "book") {
-                            let p = first_book.chapters.first().map(|c| first_book.root.join(&c.path)).unwrap_or_else(|| first_book.root.join(&first_book.entry));
-                            let btn = egui::Button::new(RichText::new("▶ Start reading").size(14.0).strong().color(Color32::WHITE))
-                                .fill(RED).corner_radius(CornerRadius::same(255));
-                            if ui.add(btn).on_hover_text(first_book.title.clone()).clicked() { open = Some((p, first_book.title.clone())); }
-                        }
-                        let dice = egui::Button::new(RichText::new("🎲 Surprise me").size(14.0)).corner_radius(CornerRadius::same(255));
-                        if ui.add(dice).on_hover_text("Open a random chapter — serendipity mode").clicked() {
-                            if let Some(x) = self.random_chapter() { open = Some(x); }
-                        }
-                    });
                     let upd_now = self.upd.clone();
                     match &upd_now {
                         Upd::Available { ver, url } if self.upd_dismissed != *ver => {
@@ -2487,92 +2932,130 @@ impl App {
                         _ => {}
                     }
                     ui.add_space(10.0);
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         ui.set_max_width(avail_w);
-                        for (lbl, val) in [("All books", ""), ("📖 Books", "book"), ("🦀 rustdoc", "rustdoc"), ("★ Saved", "saved")] {
-                            let sel = self.home_filter == val;
-                            let btn = if sel {
-                                egui::Button::new(RichText::new(lbl).size(13.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(CornerRadius::same(255))
-                            } else {
-                                egui::Button::new(RichText::new(lbl).size(13.0)).corner_radius(CornerRadius::same(255))
-                            };
-                            if ui.add(btn).clicked() { self.home_filter = val.to_string(); }
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for (lbl, val) in [("All books", ""), ("Books", "book"), ("</> rustdoc APIs", "rustdoc"), ("★ Saved", "saved")] {
+                                let sel = self.home_filter == val;
+                                let on_accent = if self.dark { ON_EMBER } else { Color32::WHITE };
+                                let btn = if sel {
+                                    egui::Button::new(RichText::new(lbl).size(13.0).strong().color(on_accent)).fill(self.accent_c()).corner_radius(CornerRadius::same(255))
+                                } else {
+                                    egui::Button::new(RichText::new(lbl).size(13.0).color(self.dim_c()))
+                                        .fill(if self.dark { SURFACE } else { Color32::WHITE })
+                                        .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.55)))
+                                        .corner_radius(CornerRadius::same(255))
+                                };
+                                if ui.add(btn).clicked() { self.home_filter = val.to_string(); }
+                            }
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let dim_c = self.dim_c();
+                            if ui.checkbox(&mut self.show_rustup, RichText::new("Show local rustup duplicates").size(12.5).color(dim_c)).changed() {
+                                dup_changed = true;
+                            }
+                        });
                     });
                     ui.add_space(16.0);
                 });
             }
             let mut shown = 0usize;
-            let avail_w = ui.clip_rect().width().min(1040.0);
-              ui.vertical_centered(|ui| {
+            let avail_w = page_w;
+            ui.vertical_centered(|ui| {
                 ui.set_max_width(avail_w);
                 ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(avail_w);
-                for book in &self.index.books {
-                    if !self.book_matches_filter(book) { continue; }
-                    shown += 1;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(300.0, 124.0), Sense::click());
-                    let p = ui.painter();
-                    let fill = if resp.hovered() {
-                        if self.dark { Color32::from_white_alpha(26) } else { Color32::WHITE }
-                    } else if self.dark { Color32::from_white_alpha(13) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 190) };
-                    if resp.hovered() {
-                        let lift = Rect::from_min_max(rect.min + Vec2::new(0.0, 4.0), rect.max + Vec2::new(0.0, 4.0));
-                        p.rect_filled(lift, CornerRadius::same(16), Color32::from_black_alpha(80));
+                    ui.set_max_width(avail_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(16.0, 16.0);
+                    let cols = if avail_w > 980.0 { 3.0 } else if avail_w > 620.0 { 2.0 } else { 1.0 };
+                    let card_w = (avail_w - (cols - 1.0) * 16.0) / cols;
+                    let card_h = 148.0;
+                    for book in &self.index.books {
+                        if !self.book_matches_filter(book) { continue; }
+                        shown += 1;
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
+                        let p = ui.painter();
+                        let (cat_label, accent, glyph) = book_category(&book.title, &book.kind);
+                        let pct = self.book_progress_pct(book);
+                        let fill = if resp.hovered() {
+                            if self.dark { SURFACE_CONTAINER } else { Color32::WHITE }
+                        } else if self.dark { SURFACE } else { Color32::from_rgba_unmultiplied(255, 255, 255, 190) };
+                        p.rect_filled(rect, CornerRadius::same(12), fill);
+                        p.rect_stroke(rect, CornerRadius::same(12),
+                            if resp.hovered() { Stroke::new(1.25, accent.gamma_multiply(0.6)) }
+                            else { Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(if self.dark { 0.45 } else { 0.3 })) },
+                            egui::StrokeKind::Inside);
+                        // category tile: tinted rounded square with glyph (Stitch icon tile)
+                        let tile = Rect::from_min_size(rect.min + Vec2::new(16.0, 16.0), Vec2::new(40.0, 40.0));
+                        p.rect_filled(tile, CornerRadius::same(8), accent.gamma_multiply(0.15));
+                        p.rect_stroke(tile, CornerRadius::same(8), Stroke::new(1.0, accent.gamma_multiply(0.35)), egui::StrokeKind::Inside);
+                        let job = LayoutJob::simple(glyph.to_string(), FontId::new(16.0, FontFamily::Monospace), accent, tile.width());
+                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        p.galley(tile.center() - g.size() / 2.0, g, accent);
+                        // title
+                        let text_col = self.text_c();
+                        let mut job = LayoutJob::default();
+                        job.wrap.max_width = card_w - 76.0;
+                        job.append(&book.title, 0.0, TextFormat {
+                            font_id: FontId::new(16.0, FontFamily::Proportional),
+                            color: text_col,
+                            ..Default::default()
+                        });
+                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        p.galley(rect.min + Vec2::new(68.0, 16.0), g.clone(), text_col);
+                        // blurb under the tile+title header
+                        let blurb = if book.blurb.is_empty() { book.kind.clone() } else { book.blurb.clone() };
+                        let mut job2 = LayoutJob::default();
+                        job2.wrap.max_width = card_w - 84.0;
+                        job2.append(&blurb, 0.0, TextFormat {
+                            font_id: FontId::new(12.5, FontFamily::Proportional),
+                            color: self.dim_c(),
+                            ..Default::default()
+                        });
+                        let g2 = ui.ctx().fonts_mut(|f| f.layout_job(job2));
+                        p.galley(rect.min + Vec2::new(68.0, 62.0), g2, self.dim_c());
+                        // progress bar (only when started) + footer
+                        let footer_y = rect.min.y + card_h - 34.0;
+                        if let Some(pct) = pct {
+                            if pct > 0 {
+                                let track = Rect::from_min_size(egui::pos2(rect.min.x + 16.0, footer_y - 14.0), Vec2::new(card_w - 32.0, 4.0));
+                                p.rect_filled(track, 2.0, if self.dark { SURFACE_HIGHEST } else { SURFACE_L });
+                                let done = Rect::from_min_size(track.min, Vec2::new(track.width() * pct as f32 / 100.0, 4.0));
+                                p.rect_filled(done, 2.0, accent);
+                            }
+                        }
+                        p.hline(egui::Rangef::new(rect.min.x + 16.0, rect.max.x - 16.0), footer_y, Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.3)));
+                        let pages_lbl = if book.kind == "rustdoc" && book.chapters.len() <= 1 {
+                            "1 index".to_string()
+                        } else {
+                            format!("{} pages", book.chapters.len().max(1))
+                        };
+                        let pages_lbl = match pct {
+                            Some(pct) if pct > 0 => format!("{pages_lbl} · {pct}% read"),
+                            _ => pages_lbl,
+                        };
+                        let job3 = LayoutJob::simple(pages_lbl, FontId::new(12.0, FontFamily::Monospace), self.faint_c(), card_w);
+                        let g3 = ui.ctx().fonts_mut(|f| f.layout_job(job3));
+                        p.galley(egui::pos2(rect.min.x + 16.0, footer_y + 8.0), g3, self.faint_c());
+                        let right_lbl = match pct {
+                            Some(pct) if pct > 0 && pct < 100 => "In progress".to_string(),
+                            Some(100) => "Finished".to_string(),
+                            _ => cat_label.to_string(),
+                        };
+                        let job4 = LayoutJob::simple(right_lbl.clone(), FontId::new(12.0, FontFamily::Proportional), accent, card_w);
+                        let g4 = ui.ctx().fonts_mut(|f| f.layout_job(job4));
+                        let w4 = g4.size().x;
+                        p.galley(egui::pos2(rect.max.x - 16.0 - w4, footer_y + 8.0), g4, accent);
+                        if resp.clicked() {
+                            let p = book
+                                .chapters
+                                .first()
+                                .map(|c| book.root.join(&c.path))
+                                .unwrap_or_else(|| book.root.join(&book.entry));
+                            open = Some((p, book.title.clone()));
+                        }
                     }
-                    p.rect_filled(rect, CornerRadius::same(16), fill);
-                    p.rect_stroke(rect, CornerRadius::same(16),
-                        if resp.hovered() { Stroke::new(1.5, RED.gamma_multiply(0.85)) }
-                        else if self.dark { Stroke::new(1.0, Color32::from_white_alpha(34)) }
-                        else { Stroke::new(1.0, Color32::from_rgba_unmultiplied(30, 20, 40, 26)) },
-                        egui::StrokeKind::Inside);
-                    // cover tile: first letter in accent rounded square
-                    let initial = book.title.chars().find(|c| c.is_alphabetic()).unwrap_or('R');
-                    let tile = Rect::from_min_size(rect.min + Vec2::new(14.0, 14.0), Vec2::new(52.0, 52.0));
-                    p.rect_filled(tile, CornerRadius::same(12), RED.gamma_multiply(0.9));
-                    let job = LayoutJob::simple(
-                        initial.to_string(),
-                        FontId::new(26.0, FontFamily::Proportional),
-                        Color32::WHITE,
-                        tile.width(),
-                    );
-                    let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-                    p.galley(tile.min + Vec2::new(16.0, 11.0), g, Color32::WHITE);
-                    let mut job = LayoutJob::default();
-                    job.wrap.max_width = 200.0;
-                    job.append(&book.title, 0.0, TextFormat {
-                        font_id: FontId::new(17.0, FontFamily::Proportional),
-                        color: TEXT,
-                        ..Default::default()
-                    });
-                                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-                    p.galley(rect.min + Vec2::new(80.0, 14.0), g, TEXT);
-                    let sub = format!(
-                        "{} · {} pages",
-                        if book.blurb.is_empty() { book.kind.clone() } else { book.blurb.clone() },
-                        book.chapters.len().max(1)
-                    );
-                    let mut job2 = LayoutJob::default();
-                    job2.wrap.max_width = 270.0;
-                    job2.append(&sub, 0.0, TextFormat {
-                        font_id: FontId::new(12.5, FontFamily::Proportional),
-                        color: TEXT_DIM,
-                        ..Default::default()
-                    });
-                    let g2 = ui.ctx().fonts_mut(|f| f.layout_job(job2));
-                    p.galley(rect.min + Vec2::new(14.0, 78.0), g2, TEXT_DIM);
-                    if resp.clicked() {
-                        let p = book
-                            .chapters
-                            .first()
-                            .map(|c| book.root.join(&c.path))
-                            .unwrap_or_else(|| book.root.join(&book.entry));
-                        open = Some((p, book.title.clone()));
-                    }
-                    ui.add_space(12.0);
-                }
                 });
-              });
+            });
             if shown == 0 {
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Nothing here yet — press ☆ / Ctrl+D on a page to fill ★ Saved.").size(13.0).color(TEXT_FAINT));
@@ -2581,7 +3064,427 @@ impl App {
             if let Some((p, t)) = open {
                 self.open_path(p, &t);
             }
+            if dup_changed { self.persist(); }
         });
+    }
+
+    /// Settings & Theme Preferences (Stitch screen 3): theme cards, moving-word
+    /// highlight, typography, audio & speed, offline library/rustup.
+    fn settings(&mut self, ui: &mut egui::Ui) {
+        let mut theme_pick: Option<Theme> = None;
+        let mut hl_pick: Option<Highlight> = None;
+        let mut measure_pick: Option<Measure> = None;
+        let mut font_local = self.font;
+        let mut wpm_local = self.wpm;
+        let mut voice_pick: Option<usize> = None;
+        let mut voice_on_local = self.voice_on;
+        let mut pause_local = self.pause_code;
+        let mut music_local = self.music_on;
+        let mut sfx_local = self.sfx_on;
+        let mut liquid_local = self.liquid;
+        let mut confirm_local = self.settings_confirm_reset;
+        let mut do_reset = false;
+        let mut do_reindex = false;
+        let mut do_back = false;
+        let mut jump_req: Option<u8> = None;
+        let rustup_dir = self.rustup_docs_dir();
+        let voices = self.voices.clone();
+        let voice_idx = self.voice_idx;
+        let tts_available = self.tts_available;
+        let hl_now = self.highlight;
+        let measure_now = self.measure;
+        let theme_now = self.theme;
+        let dark = self.dark;
+        let back_label = if self.screen_before_settings == Screen::Reader { "← Back to Reader" } else { "← Back to Library" };
+        let col_w = (ui.clip_rect().width() - 32.0).clamp(280.0, 880.0);
+
+        egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.set_max_width(col_w);
+                ui.add_space(24.0);
+                ui.horizontal(|ui| {
+                    ui.set_max_width(col_w);
+                    let back_btn = egui::Button::new(RichText::new(back_label).size(13.0).color(self.dim_c()))
+                        .fill(if dark { SURFACE } else { Color32::WHITE })
+                        .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.55)))
+                        .corner_radius(CornerRadius::same(255));
+                    if ui.add(back_btn).clicked() { do_back = true; }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        Frame::new()
+                            .fill(if dark { SURFACE } else { SURFACE_L })
+                            .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
+                            .corner_radius(CornerRadius::same(255))
+                            .inner_margin(egui::Margin::symmetric(10, 3))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(format!("Saved locally · config v{}", env!("CARGO_PKG_VERSION"))).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(self.faint_c()));
+                            });
+                    });
+                });
+                ui.add_space(14.0);
+                ui.label(RichText::new("Settings & Theme Preferences").size(32.0).strong().color(self.text_c()));
+                ui.label(RichText::new("Customize your reading surface, moving-word highlight, TTS voice defaults, and local rustup paths.").size(14.0).color(self.dim_c()));
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(col_w);
+                    for (lbl, n) in [("◐ Theme & Highlight", 1u8), ("Aa Reading Typography", 2u8), ("♪ Audio & Speed", 3u8), ("▣ Offline Library & rustup", 4u8)] {
+                        let btn = egui::Button::new(RichText::new(lbl).size(12.5).color(self.dim_c()))
+                            .fill(if dark { SURFACE } else { Color32::WHITE })
+                            .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
+                            .corner_radius(CornerRadius::same(255));
+                        if ui.add(btn).clicked() { jump_req = Some(n); }
+                    }
+                });
+                ui.add_space(18.0);
+
+                // ---- 1. Theme & Appearance ----
+                ui.label(RichText::new("Theme & Appearance").size(22.0).strong().color(self.text_c()));
+                ui.label(RichText::new("Choose a low-glare reading palette and how the active spoken word is highlighted.").size(13.0).color(self.faint_c()));
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(col_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(16.0, 16.0);
+                    let card_w = ((col_w - 32.0) / 3.0).max(190.0);
+                    let themes: [(Theme, [Color32; 4]); 3] = [
+                        (Theme::EditorialDark, [BG, SURFACE_HIGH, EMBER, CYAN]),
+                        (Theme::Obsidian, [Color32::BLACK, SURFACE_CONTAINER, Color32::from_rgb(238, 152, 0), TEXT]),
+                        (Theme::WarmPaper, [Color32::from_rgb(230, 224, 235), TEXT_DIM, EMBER_L, TEXT_L]),
+                    ];
+                    for (th, swatches) in themes {
+                        let sel = theme_now == th;
+                        let accent = th.accent();
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, 126.0), Sense::click());
+                        let p = ui.painter();
+                        let fill = if th.is_dark() { SURFACE } else { Color32::from_rgb(250, 246, 238) };
+                        p.rect_filled(rect, CornerRadius::same(12), fill);
+                        p.rect_stroke(rect, CornerRadius::same(12),
+                            if sel { Stroke::new(1.5, accent) } else { Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)) },
+                            egui::StrokeKind::Inside);
+                        let title_col = if th == Theme::WarmPaper { TEXT_L } else { TEXT };
+                        let dim_col = if th == Theme::WarmPaper { DIM_L } else { TEXT_DIM };
+                        let mut job = LayoutJob::default();
+                        job.append(th.label(), 0.0, TextFormat { font_id: FontId::new(16.0, FontFamily::Proportional), color: title_col, ..Default::default() });
+                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        p.galley(rect.min + Vec2::new(16.0, 14.0), g, title_col);
+                        let radio = if sel { "●" } else { "○" };
+                        let rjob = LayoutJob::simple(radio.to_string(), FontId::new(16.0, FontFamily::Proportional), if sel { accent } else { dim_col }, 24.0);
+                        let rg = ui.ctx().fonts_mut(|f| f.layout_job(rjob));
+                        p.galley(egui::pos2(rect.max.x - 16.0 - rg.size().x, rect.min.y + 14.0), rg, dim_col);
+                        for (i, sw) in swatches.iter().enumerate() {
+                            let srect = Rect::from_min_size(rect.min + Vec2::new(16.0 + i as f32 * 30.0, 50.0), Vec2::new(24.0, 24.0));
+                            p.rect_filled(srect, CornerRadius::same(4), *sw);
+                            p.rect_stroke(srect, CornerRadius::same(4), Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)), egui::StrokeKind::Inside);
+                        }
+                        let djob = LayoutJob::simple(th.desc().to_string(), FontId::new(12.5, FontFamily::Proportional), dim_col, card_w - 32.0);
+                        let dg = ui.ctx().fonts_mut(|f| f.layout_job(djob));
+                        p.galley(rect.min + Vec2::new(16.0, 88.0), dg, dim_col);
+                        if resp.clicked() { theme_pick = Some(th); }
+                    }
+                });
+                ui.add_space(12.0);
+                // Moving-word highlight + live preview
+                let hl_eff = hl_pick.unwrap_or(hl_now);
+                let hl_resp = Frame::new()
+                    .fill(if dark { SURFACE } else { Color32::WHITE })
+                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_max_width(col_w - 32.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Moving-Word Highlight").size(16.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Visual style for the active word during TTS or RSVP playback.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                for (lbl, hl) in [("Soft tint", Highlight::Tint), ("Underline", Highlight::Underline), ("Ember pill", Highlight::Pill)] {
+                                    let sel = hl_eff == hl;
+                                    let on_accent = if dark { ON_EMBER } else { Color32::WHITE };
+                                    let btn = if sel {
+                                        egui::Button::new(RichText::new(lbl).size(13.0).strong().color(on_accent)).fill(self.accent_c()).corner_radius(CornerRadius::same(255))
+                                    } else {
+                                        egui::Button::new(RichText::new(lbl).size(13.0).color(self.dim_c()))
+                                            .fill(if dark { SURFACE_HIGH } else { SURFACE_L })
+                                            .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
+                                            .corner_radius(CornerRadius::same(255))
+                                    };
+                                    if ui.add(btn).clicked() { hl_pick = Some(hl); }
+                                }
+                            });
+                        });
+                        ui.add_space(12.0);
+                        // live preview sentence with the chosen highlight on “programming”
+                        let (prect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::hover());
+                        let p = ui.painter();
+                        p.rect_filled(prect, CornerRadius::same(8), if dark { self.theme.bg() } else { SURFACE_L });
+                        p.rect_stroke(prect, CornerRadius::same(8), Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.35)), egui::StrokeKind::Inside);
+                        let pre = "High-level ergonomics and low-level control are often at odds in ";
+                        let word = "programming";
+                        let post = " language design; Rust challenges that conflict.";
+                        let dim = self.dim_c();
+                        let word_col = match hl_eff {
+                            Highlight::Pill => Color32::WHITE,
+                            _ => if dark { RED_SOFT } else { EMBER_L },
+                        };
+                        let mut job = LayoutJob::default();
+                        job.wrap.max_width = prect.width() - 24.0;
+                        let fid = FontId::new(17.0, FontFamily::Proportional);
+                        job.append(pre, 0.0, TextFormat { font_id: fid.clone(), color: dim, ..Default::default() });
+                        job.append(word, 0.0, TextFormat { font_id: fid.clone(), color: word_col, ..Default::default() });
+                        job.append(post, 0.0, TextFormat { font_id: fid, color: dim, ..Default::default() });
+                        let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        let origin = prect.min + Vec2::new(12.0, 14.0);
+                        let glyphs = glyph_rects_of(&galley, origin);
+                        let a = pre.chars().count();
+                        if let Some(r) = union_range(&glyphs, a, a + word.chars().count()) {
+                            let accent = self.accent_c();
+                            match hl_eff {
+                                Highlight::Pill => { p.rect_filled(r.expand2(Vec2::new(4.0, 1.5)), 7.0, accent); }
+                                Highlight::Underline => {
+                                    p.rect_filled(r.expand2(Vec2::new(3.0, 1.0)), 6.0, accent.gamma_multiply(0.14));
+                                    p.hline(egui::Rangef::new(r.min.x - 2.0, r.max.x + 2.0), r.max.y + 2.0, Stroke::new(2.0, accent));
+                                }
+                                Highlight::Tint => { p.rect_filled(r.expand2(Vec2::new(4.0, 1.5)), 7.0, accent.gamma_multiply(0.25)); }
+                            }
+                        }
+                        p.galley(origin, galley, dim);
+                    });
+                if jump_req == Some(1) { ui.scroll_to_rect(hl_resp.response.rect, Some(egui::Align::Center)); }
+                ui.add_space(28.0);
+
+                // ---- 2. Reading Typography ----
+                ui.label(RichText::new("Reading Typography").size(22.0).strong().color(self.text_c()));
+                ui.label(RichText::new("Tune text size, line spacing, and column width for long study sessions.").size(13.0).color(self.faint_c()));
+                ui.add_space(8.0);
+                let typo_resp = Frame::new()
+                    .fill(if dark { SURFACE } else { Color32::WHITE })
+                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Reader font size").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Applies to book prose; inline code scales proportionally.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let inc = egui::Button::new(RichText::new("A+").size(13.0).color(self.text_c())).fill(if dark { SURFACE_HIGH } else { SURFACE_L }).corner_radius(CornerRadius::same(255));
+                                if ui.add_sized(Vec2::new(36.0, 32.0), inc).clicked() { font_local = (font_local + 1.0).min(30.0); }
+                                ui.label(RichText::new(format!("{font_local:.0}px")).font(egui::FontId::new(15.0, egui::FontFamily::Monospace)).color(self.text_c()));
+                                let dec = egui::Button::new(RichText::new("A−").size(13.0).color(self.text_c())).fill(if dark { SURFACE_HIGH } else { SURFACE_L }).corner_radius(CornerRadius::same(255));
+                                if ui.add_sized(Vec2::new(36.0, 32.0), dec).clicked() { font_local = (font_local - 1.0).max(14.0); }
+                            });
+                        });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Column measure").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Narrower columns reduce eye travel across wide monitors.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                for (lbl, m) in [("Wide (80ch)", Measure::Wide), ("Narrow (65ch)", Measure::Narrow)] {
+                                    let sel = measure_now == m;
+                                    let on_accent = if dark { ON_EMBER } else { Color32::WHITE };
+                                    let btn = if sel {
+                                        egui::Button::new(RichText::new(lbl).size(13.0).strong().color(on_accent)).fill(self.accent_c()).corner_radius(CornerRadius::same(255))
+                                    } else {
+                                        egui::Button::new(RichText::new(lbl).size(13.0).color(self.dim_c())).fill(if dark { SURFACE_HIGH } else { SURFACE_L }).stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5))).corner_radius(CornerRadius::same(255))
+                                    };
+                                    if ui.add(btn).clicked() { measure_pick = Some(m); }
+                                }
+                            });
+                        });
+                    });
+                if jump_req == Some(2) { ui.scroll_to_rect(typo_resp.response.rect, Some(egui::Align::Center)); }
+                ui.add_space(28.0);
+
+                // ---- 3. Audio & Speed Reading ----
+                ui.label(RichText::new("Audio & Speed Reading").size(22.0).strong().color(self.text_c()));
+                ui.label(RichText::new("Default speech rate, voice model, and scroll tracking behavior.").size(13.0).color(self.faint_c()));
+                ui.add_space(8.0);
+                let audio_resp = Frame::new()
+                    .fill(if dark { SURFACE } else { Color32::WHITE })
+                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Default reading speed").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Adjusts both TTS cadence and moving-word pacing.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(RichText::new(format!("{wpm_local:.0} wpm")).font(egui::FontId::new(15.0, egui::FontFamily::Monospace)).color(if dark { RED_SOFT } else { EMBER_L }));
+                                ui.add_sized(Vec2::new(170.0, 28.0), egui::Slider::new(&mut wpm_local, 60.0..=420.0).show_value(false));
+                            });
+                        });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Narrator voice").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Offline neural voice used when pressing Space.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if voices.is_empty() {
+                                    ui.label(RichText::new("No voices installed in tts/").size(13.0).color(self.faint_c()));
+                                } else {
+                                    let cur = voices.get(voice_idx).map(|v| v.1.clone()).unwrap_or_else(|| "Voice".to_string());
+                                    let mut chosen: Option<usize> = None;
+                                    ui.menu_button(RichText::new(format!("{cur} ▾")).size(13.0).color(self.text_c()), |ui| {
+                                        for (i, (_, label, _)) in voices.iter().enumerate() {
+                                            let mark = if i == voice_idx { "● " } else { "○ " };
+                                            if ui.button(RichText::new(format!("{mark}{label}")).size(13.0)).clicked() { chosen = Some(i); }
+                                        }
+                                    });
+                                    if let Some(i) = chosen { voice_pick = Some(i); }
+                                }
+                            });
+                        });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Voice narration").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Speak the focused sentence aloud, synced to the lit word (V).").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.add_enabled(tts_available, egui::Checkbox::new(&mut voice_on_local, ""));
+                            });
+                        });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Pause briefly on inline code blocks").size(14.0).strong().color(self.text_c()));
+                                ui.label(RichText::new("Adds a 250ms beat before reading Rust syntax tokens.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.add(egui::Checkbox::new(&mut pause_local, ""));
+                            });
+                        });
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Ambience:").size(13.0).color(self.dim_c()));
+                            ui.checkbox(&mut music_local, RichText::new("♪ calm music").size(13.0).color(self.text_c()));
+                            ui.checkbox(&mut sfx_local, RichText::new("click sounds").size(13.0).color(self.text_c()));
+                            ui.checkbox(&mut liquid_local, RichText::new("🌊 liquid background").size(13.0).color(self.text_c()));
+                        });
+                    });
+                if jump_req == Some(3) { ui.scroll_to_rect(audio_resp.response.rect, Some(egui::Align::Center)); }
+                ui.add_space(28.0);
+
+                // ---- 4. Offline Library & rustup ----
+                ui.label(RichText::new("Offline Library & rustup").size(22.0).strong().color(self.text_c()));
+                ui.label(RichText::new("Manage local toolchain documentation paths and reading history.").size(13.0).color(self.faint_c()));
+                ui.add_space(8.0);
+                let lib_resp = Frame::new()
+                    .fill(if dark { SURFACE } else { Color32::WHITE })
+                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.45)))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Local rustup docs directory").size(14.0).strong().color(self.text_c()));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let btn = egui::Button::new(RichText::new("Re-index library").size(13.0).color(self.text_c()))
+                                    .fill(if dark { SURFACE_HIGH } else { SURFACE_L })
+                                    .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.5)))
+                                    .corner_radius(CornerRadius::same(255));
+                                if ui.add(btn).on_hover_text("Clear the cached search corpus; it rebuilds on the next search").clicked() { do_reindex = true; }
+                            });
+                        });
+                        ui.add_space(6.0);
+                        Frame::new()
+                            .fill(if dark { self.theme.bg() } else { SURFACE_L })
+                            .stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.35)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(rustup_dir.clone()).font(egui::FontId::new(12.0, egui::FontFamily::Monospace)).color(if dark { CYAN } else { EMBER_L }));
+                            });
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Reset reading progress").size(14.0).strong().color(if dark { Color32::from_rgb(255, 180, 171) } else { EMBER_L }));
+                                ui.label(RichText::new("Clears saved bookmarks and per-book word positions.").size(12.5).color(self.faint_c()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let (lbl, fill, col) = if confirm_local {
+                                    ("Confirm clear?", EMBER, Color32::WHITE)
+                                } else if dark {
+                                    ("Clear progress", ERROR_C, Color32::from_rgb(255, 218, 214))
+                                } else {
+                                    ("Clear progress", Color32::from_rgb(255, 218, 214), Color32::from_rgb(105, 0, 5))
+                                };
+                                let btn = egui::Button::new(RichText::new(lbl).size(13.0).strong().color(col)).fill(fill).corner_radius(CornerRadius::same(255));
+                                if ui.add(btn).clicked() {
+                                    if confirm_local { do_reset = true; } else { confirm_local = true; }
+                                }
+                            });
+                        });
+                    });
+                if jump_req == Some(4) { ui.scroll_to_rect(lib_resp.response.rect, Some(egui::Align::Center)); }
+                ui.add_space(48.0);
+            });
+        });
+
+        // apply changes made inside the scroll area
+        if let Some(t) = theme_pick {
+            let ctx = ui.ctx().clone();
+            self.set_theme(t, &ctx);
+        }
+        if let Some(hl) = hl_pick {
+            self.highlight = hl;
+            self.persist();
+        }
+        if let Some(m) = measure_pick {
+            self.measure = m;
+            self.block_heights.clear();
+            self.persist();
+        }
+        if (font_local - self.font).abs() > 0.01 {
+            self.font = font_local;
+            self.persist();
+        }
+        if (wpm_local - self.wpm).abs() > 0.5 {
+            self.wpm = wpm_local;
+            self.persist();
+        }
+        if let Some(i) = voice_pick { self.set_voice(i); }
+        if voice_on_local != self.voice_on && tts_available { self.toggle_voice(); }
+        if pause_local != self.pause_code {
+            self.pause_code = pause_local;
+            self.persist();
+        }
+        if music_local != self.music_on {
+            self.music_on = music_local;
+            self.persist();
+            self.sync_music();
+        }
+        if sfx_local != self.sfx_on {
+            self.sfx_on = sfx_local;
+            self.persist();
+            if self.sfx_on { self.sfx("chime"); }
+        }
+        if liquid_local != self.liquid {
+            self.liquid = liquid_local;
+            self.persist();
+        }
+        self.settings_confirm_reset = confirm_local && !do_reset;
+        if do_reindex {
+            self.search_lower = None;
+            self.texts = None;
+            self.search_q = String::new();
+            self.search_hits.clear();
+            self.toast("Library index cleared — search will rebuild it on the next query");
+        }
+        if do_reset {
+            self.bookmarks.clear();
+            self.saved_pos.clear();
+            self.focus = 0;
+            self.focus_block = 0;
+            self.settings_confirm_reset = false;
+            self.persist();
+            self.toast("Reading progress cleared");
+        }
+        if do_back { self.close_settings(); }
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
@@ -2612,6 +3515,10 @@ impl App {
         }
         if dkey {
             self.toggle_bookmark();
+            return;
+        }
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(Key::Comma)) {
+            if matches!(self.screen, Screen::Settings) { self.close_settings(); } else { self.open_settings(); }
             return;
         }
         let quest = ctx.input(|i| i.key_pressed(Key::Questionmark) || (i.modifiers.shift && i.key_pressed(Key::Slash)));
@@ -2645,6 +3552,7 @@ impl App {
                         return;
                     }
                 }
+                Screen::Settings => {}
             }
         }
         if open_b { self.chapter_jump(-1); }
@@ -2664,6 +3572,8 @@ impl App {
                 self.toggle_zen(ctx);
             } else if self.playing {
                 self.toggle_play();
+            } else if matches!(self.screen, Screen::Settings) {
+                self.close_settings();
             } else if self.dim {
                 self.dim = false;
             } else if matches!(self.screen, Screen::Reader) {
@@ -2696,6 +3606,9 @@ impl App {
                     let pause = p.words[self.focus].end_pause;
                     // a real breath before a new paragraph — we are not machines
                     let breath_ms = if p.words[self.focus + 1].block != p.words[self.focus].block { 550.0 } else { 0.0 };
+                    // Settings: a 250ms beat before inline code tokens
+                    let code_ms = if self.pause_code && p.words[self.focus + 1].code && !p.words[self.focus].code { 250.0 } else { 0.0 };
+                    let breath_ms = breath_ms + code_ms;
                     if self.last_step.elapsed() >= Duration::from_millis((unit * pause + breath_ms) as u64) {
                         self.last_step = Instant::now();
                         self.set_focus(self.focus + 1, true);
@@ -2756,23 +3669,50 @@ impl eframe::App for App {
         // top bar (ytm-rs style: slim, centred search, pill controls)
         if !self.zen {
         egui::Panel::top("topbar")
-            .frame(Frame::new().fill(glass_fill(self.dark, 215)).inner_margin(egui::Margin::symmetric(10, 6)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(70) }))
+            .frame(Frame::new().fill(self.lowest_c()).stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.4))).inner_margin(egui::Margin::symmetric(12, 7)).shadow(egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(70) }))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let label = if self.show_sidebar { "⟨" } else { "☰" };
                     if ui.button(RichText::new(label).size(16.0)).on_hover_text("Library sidebar").clicked() {
                         self.show_sidebar = !self.show_sidebar;
                     }
-                    if ui.button(RichText::new("🦀 RustBook").size(16.0).strong().color(RED_SOFT)).clicked() {
-                        self.screen = Screen::Home;
-                        self.playing = false;
+                    // Stitch brand: ember R tile + RustBook + mono version chip
+                    {
+                        let (brep_rect, bresp) = ui.allocate_exact_size(Vec2::new(150.0, 32.0), Sense::click());
+                        let p = ui.painter();
+                        if bresp.hovered() {
+                            p.rect_filled(brep_rect, CornerRadius::same(8), if self.dark { SURFACE } else { SURFACE_L });
+                        }
+                        let tile = Rect::from_min_size(brep_rect.min + Vec2::new(2.0, 2.0), Vec2::new(28.0, 28.0));
+                        p.rect_filled(tile, CornerRadius::same(8), self.accent_c());
+                        let on_accent = if self.dark { ON_EMBER } else { Color32::WHITE };
+                        let job = LayoutJob::simple("R".to_string(), FontId::new(17.0, FontFamily::Proportional), on_accent, tile.width());
+                        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                        p.galley(tile.center() - g.size() / 2.0, g, on_accent);
+                        let name_job = LayoutJob::simple("RustBook".to_string(), FontId::new(16.0, FontFamily::Proportional), self.text_c(), 80.0);
+                        let ng = ui.ctx().fonts_mut(|f| f.layout_job(name_job));
+                        p.galley(brep_rect.min + Vec2::new(38.0, 7.0), ng, self.text_c());
+                        let vjob = LayoutJob::simple(env!("CARGO_PKG_VERSION").to_string(), FontId::new(11.0, FontFamily::Monospace), self.faint_c(), 48.0);
+                        let vg = ui.ctx().fonts_mut(|f| f.layout_job(vjob));
+                        let vrect = Rect::from_min_size(brep_rect.min + Vec2::new(104.0, 8.0), Vec2::new(vg.size().x + 12.0, 16.0));
+                        p.rect_filled(vrect, CornerRadius::same(255), if self.dark { SURFACE_HIGH } else { SURFACE_L });
+                        p.galley(vrect.min + Vec2::new(6.0, 2.0), vg, self.faint_c());
+                        if bresp.clicked() {
+                            self.screen = Screen::Home;
+                            self.playing = false;
+                        }
                     }
                     ui.add_space(10.0);
+                    let search_w = {
+                        // leave room for the brand (left) + pill/icon cluster (right)
+                        let reserve = if matches!(self.screen, Screen::Reader) { 790.0 } else { 650.0 };
+                        (ui.clip_rect().width() - reserve).clamp(150.0, 380.0)
+                    };
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut self.query)
                             .id(egui::Id::NULL.with("top-search"))
                             .hint_text("Search chapters & full text…  Ctrl+K")
-                            .desired_width(380.0),
+                            .desired_width(search_w),
                     );
                     if resp.changed() && !self.query.trim().is_empty() {
                         self.show_sidebar = true;
@@ -2826,22 +3766,36 @@ let lb = if self.liquid {
                         if ui.button(RichText::new("?").size(15.0).strong()).on_hover_text("Keyboard shortcuts (?)").clicked() {
                             self.show_help = !self.show_help;
                         }
+                        {
+                            let in_settings = matches!(self.screen, Screen::Settings);
+                            let sb = if in_settings {
+                                egui::Button::new(RichText::new("⚙").size(15.0).color(ON_EMBER)).fill(self.accent_c()).corner_radius(CornerRadius::same(255))
+                            } else {
+                                egui::Button::new(RichText::new("⚙").size(15.0)).corner_radius(CornerRadius::same(255))
+                            };
+                            if ui.add(sb).on_hover_text("Settings & theme preferences (Ctrl+,)").clicked() {
+                                if in_settings { self.close_settings(); } else { self.open_settings(); }
+                            }
+                        }
                         if ui.button(RichText::new("⛶").size(15.0)).on_hover_text("Focus mode — fullscreen, text only (F11)").clicked() {
                             let c = ui.ctx().clone();
                             self.toggle_zen(&c);
                         }
-                        let theme = if self.dark { "☀" } else { "☾" };
-                        if ui.button(RichText::new(theme).size(15.0)).on_hover_text("Light / dark").clicked() {
-                            self.dark = !self.dark;
-                            apply_visuals(&ctx, self.dark);
-                            self.persist();
+                        let theme_glyph = if self.dark { "☀" } else { "☾" };
+                        let next_theme = if self.theme == Theme::WarmPaper { Theme::EditorialDark } else { Theme::WarmPaper };
+                        if ui.button(RichText::new(theme_glyph).size(15.0))
+                            .on_hover_text(format!("Theme: {} — click for {} (more in Settings ⚙)", self.theme.label(), next_theme.label()))
+                            .clicked()
+                        {
+                            let c = ctx.clone();
+                            self.set_theme(next_theme, &c);
                         }
                         if matches!(self.screen, Screen::Reader) {
                             let star = if self.is_bookmarked() { "★" } else { "☆" };
                             if ui.button(RichText::new(star).size(16.0)).on_hover_text("Bookmark this page (Ctrl+D)").clicked() {
                                 self.toggle_bookmark();
                             }
-                            let play_lbl = if self.playing { "❚❚ Pause" } else { "▶ Read" };
+                            let play_lbl = if self.playing { "❚❚ Pause" } else { "▶ Play" };
                             if ui
                                 .button(RichText::new(play_lbl).size(14.0).strong())
                                 .on_hover_text("Word-focus play (Space)")
@@ -2850,9 +3804,37 @@ let lb = if self.liquid {
                                 self.toggle_play();
                             }
                         }
-                        if ui.button(RichText::new("⌂ Library").size(13.0)).clicked() {
-                            self.screen = Screen::Home;
-                            self.playing = false;
+                        // Nav pills (RTL: added first = rightmost). Read, then Library to its left.
+                        {
+                            let read_active = matches!(self.screen, Screen::Reader);
+                            let pill_accent = self.accent_c();
+                            let pill_dark = self.dark;
+                            let pill_dim = self.dim_c();
+                            let pill = |ui: &mut egui::Ui, lbl: &str, active: bool| {
+                                let b = if active {
+                                    egui::Button::new(RichText::new(lbl).size(13.0).strong().color(if pill_dark { RED_SOFT } else { EMBER_L }))
+                                        .fill(if pill_dark { SURFACE_HIGH } else { SURFACE_L })
+                                        .stroke(Stroke::new(1.0, pill_accent.gamma_multiply(0.5)))
+                                        .corner_radius(CornerRadius::same(255))
+                                } else {
+                                    egui::Button::new(RichText::new(lbl).size(13.0).color(pill_dim)).fill(Color32::TRANSPARENT).corner_radius(CornerRadius::same(255))
+                                };
+                                ui.add(b).clicked()
+                            };
+                            if pill(ui, "▶ Read", read_active) {
+                                if matches!(self.screen, Screen::Reader) {
+                                    // already reading
+                                } else if self.page.is_some() {
+                                    self.screen = Screen::Reader;
+                                } else if let Some((p, t, _)) = self.continue_info() {
+                                    self.open_path(p, &t);
+                                }
+                            }
+                            let lib_active = matches!(self.screen, Screen::Home);
+                            if pill(ui, "⌂ Library", lib_active) {
+                                self.screen = Screen::Home;
+                                self.playing = false;
+                            }
                         }
                     });
                 });
@@ -2884,25 +3866,26 @@ let lb = if self.liquid {
         if self.show_sidebar && !self.zen {
             egui::Panel::left("sidebar")
                 .resizable(false)
-                .exact_size(300.0)
-                .frame(Frame::new().fill(glass_fill(self.dark, 185)))
+                .exact_size(280.0)
+                .frame(Frame::new().fill(self.lowest_c()).stroke(Stroke::new(1.0, OUTLINE_VAR.gamma_multiply(0.4))))
                 .show(ui, |ui| self.sidebar(ui));
         }
 
         if matches!(self.screen, Screen::Reader) && !self.zen {
             egui::Panel::bottom("player")
-                .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
+                .frame(Frame::new().fill(self.bg_c()))
                 .show(ui, |ui| self.player_bar(ui));
         }
 
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(if self.dark { BG } else { BG_L }))
+            .frame(Frame::new().fill(self.bg_c()))
             .show(ui, |ui| {
                 let tnow = ui.ctx().input(|i| i.time);
                 glass_glow(ui.painter(), ui.max_rect(), tnow, self.dark, self.liquid, if self.zen { 0.55 } else { 1.0 });
                 match self.screen {
                     Screen::Home => self.home(ui),
                     Screen::Reader => self.reader(ui),
+                    Screen::Settings => self.settings(ui),
                 }
             });
 
@@ -2925,9 +3908,10 @@ let lb = if self.liquid {
                         ("F11", "Zen fullscreen — only the text"),
                         ("+ −", "Font size"),
                         ("/  or  Ctrl+K", "Search chapters & full text"),
+                        ("Ctrl+,  or  ⚙", "Settings — theme, highlight, typography, voice, library"),
                         ("Ctrl+D", "Bookmark this page"),
                         ("?", "This help"),
-                        ("Esc", "Close help · pause · exit zen · back to library"),
+                        ("Esc", "Close help · pause · exit zen/settings · back to library"),
                     ];
                     egui::Grid::new("help-grid").num_columns(2).spacing([14.0, 5.0]).show(ui, |ui| {
                         for (k, desc) in rows {
@@ -2995,6 +3979,7 @@ fn print_help() {
     println!("ENV:");
     println!("  RUSTBOOK_HOME    Override the data directory (default: install share dir / checkout)");
     println!("  RUSTBOOK_OPEN    Open this page at startup (same as positional arg)");
+    println!("  RUSTBOOK_SCREEN  library|reader|settings — screen to show at startup");
     println!("  RUSTBOOK_NO_UPDATE_CHECK  Disable the background update check at startup");
     println!("  RUSTBOOK_UPDATE_API       Release-API URL used by the updater (mirror/testing)");
 }
@@ -3043,6 +4028,11 @@ fn main() -> eframe::Result {
             if std::env::var_os("RUSTBOOK_AUTOPLAY").is_some() {
                 app.toggle_play();
             }
+            match std::env::var("RUSTBOOK_SCREEN").ok().as_deref() {
+                Some("settings") => app.open_settings(),
+                Some("library") | Some("home") => { app.screen = Screen::Home; app.playing = false; }
+                _ => {}
+            }
             let _ = &mut app_state;
             Ok(Box::new(app))
         }),
@@ -3083,6 +4073,42 @@ mod tests {
         let urls = json_strings_after(s, "browser_download_url");
         assert_eq!(urls.len(), 2);
         assert!(urls[1].contains("linux-x86_64"));
+    }
+
+    #[test]
+    fn stitch_theme_keys_roundtrip() {
+        for t in [Theme::EditorialDark, Theme::Obsidian, Theme::WarmPaper] {
+            assert_eq!(Theme::from_key(t.key()), Some(t));
+        }
+        assert_eq!(Theme::from_key("bogus"), None);
+        assert!(Theme::EditorialDark.is_dark() && Theme::Obsidian.is_dark());
+        assert!(!Theme::WarmPaper.is_dark());
+        // Editorial Dark token spot-checks (design_system.md)
+        assert_eq!(Theme::EditorialDark.bg(), Color32::from_rgb(20, 18, 25));
+        assert_eq!(Theme::EditorialDark.accent(), Color32::from_rgb(243, 97, 73));
+        assert_eq!(Theme::Obsidian.accent(), AMBER);
+        assert_eq!(Theme::WarmPaper.accent(), EMBER_L);
+    }
+
+    #[test]
+    fn stitch_highlight_measure_keys() {
+        for h in [Highlight::Pill, Highlight::Underline, Highlight::Tint] {
+            assert_eq!(Highlight::from_key(h.key()), Some(h));
+        }
+        assert_eq!(Highlight::from_key("glow"), None);
+        assert_eq!(Measure::from_key("narrow"), Some(Measure::Narrow));
+        assert!(Measure::Wide.width() > Measure::Narrow.width());
+    }
+
+    #[test]
+    fn stitch_book_categories() {
+        assert_eq!(book_category("The Nomicon", "book").0, "Unsafe & FFI");
+        assert_eq!(book_category("Edition Guide", "book").1, AMBER);
+        assert_eq!(book_category("The Embedded Rust Book", "book").0, "Embedded");
+        assert_eq!(book_category("The Cargo Book", "rustdoc").1, CYAN);
+        assert_eq!(book_category("std — Standard Library API", "rustdoc").0, "rustdoc");
+        assert_eq!(book_category("The Rust Programming Language", "book").1, EMBER);
+        assert_eq!(book_category("The Rust Reference", "book").0, "Specification");
     }
 
     #[test]

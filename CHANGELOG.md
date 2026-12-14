@@ -4,6 +4,33 @@ All notable changes to RustBook are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.14] — 2026-12-14
+
+Stitch "Editorial Dark" redesign of the whole shell (source mocks in `design/`).
+
+### Added
+- ⚙ **Settings screen** (`Ctrl+,` or the top-bar gear, from the Stitch
+  Settings mock): theme cards (Editorial Dark / Obsidian Contrast /
+  Warm Paper), moving-word highlight styles (Ember pill / Underline /
+  Soft tint, with live preview), reader font size + column measure
+  (Narrow 65ch / Wide 80ch), default speed, narrator voice picker,
+  pause-on-code beat, ambience toggles, rustup docs path + re-index,
+  and a two-step Clear-progress reset. All choices persist in `state.json`
+- 🎨 **Category-coded library cards**: rustdoc APIs in cyan, Nomicon /
+  Edition Guide / Embedded / Cargo in amber, core books in ember — with
+  per-book progress bars ("111 pages · 25% read · In progress")
+- 📖 **Reader chapter footer**: ← previous / next → chapter links under
+  the text, plus a mono progress + "Save chapter" row at the top
+- 🔀 **"Show local rustup duplicates"** toggle on Library (duplicates
+  hidden by default, as in the mock)
+
+### Changed
+- 🎨 Editorial Dark palette everywhere (plum-void `#141219`, ember
+  `#F36149`, peach `#FFB4A6`), bundled Albert Sans / Inter Tight /
+  Spline Sans Mono type, 280px sidebar, flat top chrome with Library/Read
+  pills and a version chip, Stitch-order player transport
+  (chapter · paragraph · word · play · word · paragraph · chapter)
+
 ## [1.0.13] — 2026-12-13
 
 Instant voice seeks and a shortcut help panel.
